@@ -1,7 +1,6 @@
 import { ref, watch } from 'vue'
 import { notifyAppError } from './errorNotifications.js'
 
-const AI_SEARCH_DELAY_MS = 3000
 const AI_SEARCH_QUERY_KEY = 'jeyamohan-ai-search-query-v1'
 
 function loadSavedAiSearchQuery() {
@@ -13,6 +12,7 @@ function loadSavedAiSearchQuery() {
 }
 
 export const aiSearchQuery = ref(loadSavedAiSearchQuery())
+export const lastSubmittedGoogleSearchQuery = ref('')
 let aiSearchDraftSaveErrorNotified = false
 
 watch(aiSearchQuery, (query) => {
@@ -34,54 +34,77 @@ export const AI_PROVIDERS = [
   { name: 'Meta AI', url: 'https://www.meta.ai/' },
 ]
 
-function closeTabs(tabs) {
-  for (const { tab } of tabs) {
-    if (!tab.closed) tab.close()
-  }
+export function buildGoogleAiModeUrl(query) {
+  const url = new URL('https://www.google.com/search')
+  url.searchParams.set('udm', '50')
+  url.searchParams.set('q', query.trim())
+  return url.toString()
 }
 
-export async function openAiProviderTabs(text, providers = AI_PROVIDERS) {
+export function buildGoogleSearchUrl(query) {
+  const url = new URL('https://www.google.com/search')
+  url.searchParams.set('q', query.trim())
+  return url.toString()
+}
+
+function openGoogleSearchUrl(url) {
+  const tab = window.open(url, '_blank')
+  if (!tab) return false
+  try {
+    tab.opener = null
+  } catch {
+    // The tab has already opened; opener isolation is a best-effort safeguard.
+  }
+  return true
+}
+
+export function openGoogleAiModeSearch(query) {
+  if (typeof query !== 'string' || !query.trim()) return false
+  return openGoogleSearchUrl(buildGoogleAiModeUrl(query))
+}
+
+export function openGoogleWebSearch(query) {
+  if (typeof query !== 'string' || !query.trim()) return false
+  return openGoogleSearchUrl(buildGoogleSearchUrl(query))
+}
+
+export async function openAiProviderTabs(text, providers = AI_PROVIDERS, image = null) {
   if (!text.trim() || !providers.length) return
 
   const tabs = []
   for (const provider of providers) {
-    const tab = window.open('about:blank', '_blank')
-    if (!tab) {
-      closeTabs(tabs)
-      throw new Error('An AI tab was blocked.')
+    try {
+      const providerUrl = new URL(provider.url)
+      const handoff = JSON.stringify({ version: 1, prompt: text, image })
+      providerUrl.hash = new URLSearchParams({ jeyamohan_payload: handoff }).toString()
+      const tab = window.open(providerUrl.toString(), '_blank')
+      if (tab) {
+        tab.opener = null
+        tabs.push(tab)
+      }
+    } catch {
+      // Continue opening the other providers if one popup fails.
     }
-
-    tab.opener = null
-    tabs.push({ tab, provider })
   }
 
-  const delay = new Promise((resolve) => window.setTimeout(resolve, AI_SEARCH_DELAY_MS))
-  let clipboardWrite
+  if (!tabs.length) throw new Error('No AI tabs opened.')
+
+  let copied = false
+  let timeoutId
   try {
-    clipboardWrite = navigator.clipboard.writeText(text).then(
-      () => ({ success: true }),
-      (error) => ({ success: false, error }),
-    )
-  } catch (error) {
-    await delay
-    closeTabs(tabs)
-    throw error
+    if (navigator.clipboard?.writeText) {
+      copied = await Promise.race([
+        navigator.clipboard.writeText(text).then(() => true, () => false),
+        new Promise((resolve) => {
+          timeoutId = window.setTimeout(() => resolve(false), 2000)
+        }),
+      ])
+    }
+  } catch {
+    copied = false
+  } finally {
+    if (timeoutId !== undefined) window.clearTimeout(timeoutId)
   }
 
-  await delay
-
-  const clipboardResult = await clipboardWrite
-  if (!clipboardResult.success) {
-    closeTabs(tabs)
-    throw clipboardResult.error
-  }
-
-  if (tabs.some(({ tab }) => tab.closed)) {
-    closeTabs(tabs)
-    throw new Error('An AI tab was closed before it opened.')
-  }
-
-  for (const { tab, provider } of tabs) {
-    tab.location.replace(provider.url)
-  }
+  return { opened: tabs.length, total: providers.length, copied, imageIncluded: Boolean(image) }
 }

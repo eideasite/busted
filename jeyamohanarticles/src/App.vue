@@ -4,11 +4,15 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
   Archive,
   Bookmark,
+  Check,
   ChevronLeft,
+  Copy,
   Download,
+  ExternalLink,
   FileText,
   House,
   Info,
+  Mail,
   Menu,
   Moon,
   PenLine,
@@ -31,6 +35,9 @@ const route = useRoute()
 const router = useRouter()
 const { workspace, posts, saveStatus, theme, language, recoveryState, sessionStatus, setSessionStatus } = useWorkspace()
 const mobileMenuOpen = ref(false)
+const contactUrl = 'https://jmsitenew.vercel.app/'
+const contactUrlCopied = ref(false)
+const contactUrlCopyFailed = ref(false)
 const mobileMenuButton = ref(null)
 const mobileNavigationElement = ref(null)
 const networkDetailsOpen = ref(false)
@@ -58,6 +65,32 @@ const pageTitle = computed(() => translate(route.meta.title || 'Jeyamohan Articl
 const profileName = computed(() => workspace.value.profile.name || 'Jeyamohan')
 const t = (text) => translate(text, language.value)
 const pendingSyncCount = computed(() => posts.value.filter((post) => post.syncStatus === 'pending').length)
+
+async function copyContactUrl() {
+  contactUrlCopied.value = false
+  contactUrlCopyFailed.value = false
+  try {
+    await navigator.clipboard?.writeText(contactUrl)
+    if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable')
+    contactUrlCopied.value = true
+  } catch {
+    const textarea = document.createElement('textarea')
+    textarea.value = contactUrl
+    textarea.setAttribute('readonly', '')
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    document.body.append(textarea)
+    textarea.select()
+    try {
+      contactUrlCopied.value = document.execCommand('copy')
+      contactUrlCopyFailed.value = !contactUrlCopied.value
+    } catch {
+      contactUrlCopyFailed.value = true
+    } finally {
+      textarea.remove()
+    }
+  }
+}
 const browserStorageStatusLabel = computed(() => ({
   checking: 'Checking storage protection',
   persistent: 'Protected from automatic cleanup',
@@ -309,40 +342,15 @@ onUnmounted(() => {
         <span class="brand-mark">ஜெ</span>
         <span class="brand-copy">        <strong>Jeyamohan</strong><small>{{ t('Personal writing space') }}</small></span>
       </RouterLink>
-      <span
-        v-if="networkTest?.status === 'success'"
-        class="mobile-speed-result"
-        :class="`quality-${networkQuality}`"
-        role="status"
-        :aria-label="`${networkTest.downloadMbps} Mbps download speed, ${networkTest.latencyMs} milliseconds latency`"
-      >
-        <Wifi
-          :size="14"
-          aria-hidden="true"
-        />{{ networkTest.downloadMbps }} Mbps
-      </span>
-      <span
-        v-else-if="networkTest?.status === 'running'"
-        class="mobile-speed-result is-testing"
-        :class="`quality-${networkQuality}`"
-        role="status"
-      >
-        {{ t('Testing speed…') }}
-      </span>
       <GoogleAiSearch
         class="desktop-google-search"
-        :label="t('Search Google AI')"
-        :error-label="t('Could not open all 3 AI tabs or copy your text. Allow pop-ups and clipboard access, then try again.')"
-        :loading-label="t('Opening 3 AIs...')"
-        :single-loading-label="t('Opening AI...')"
-        :success-label="t('Copied to clipboard and opened all 3 AI tabs. Paste in each tab.')"
-        :single-success-label="t('Copied your prompt and opened {provider}. Paste it there.')"
-        :single-error-label="t('Could not open the AI or copy your prompt. Allow pop-ups and clipboard access, then try again.')"
-        :picker-title="t('Which AI would you like to use?')"
-        :picker-description="t('Choose one AI to open. Your prompt will be copied for you.')"
-        :cancel-label="t('Cancel')"
-        :submit-label="t('Search 3 AIs')"
-        :mobile-submit-label="t('Choose an AI')"
+        :label="t('Search Google')"
+        :clear-label="t('Clear search query')"
+        :edit-label="t('Edit search query')"
+        :error-label="t('Could not open Google Search. Allow pop-ups, then try again.')"
+        :loading-label="t('Searching Google...')"
+        :success-label="t('Opened Google AI Mode with your query.')"
+        :submit-label="t('Search AI')"
       />
       <div class="header-tools">
         <span class="header-greeting">{{ profileName }}</span>
@@ -414,7 +422,7 @@ onUnmounted(() => {
       </button>
       <span
         v-if="networkTest?.status === 'success'"
-        class="status-detail"
+        class="status-detail status-detail-speed"
       >{{ networkTest.downloadMbps }} Mbps · {{ networkTest.latencyMs }} ms</span>
       <span
         v-else-if="networkTest?.status === 'error'"
@@ -535,7 +543,7 @@ onUnmounted(() => {
             class="nav-link"
             :class="{ active: route.name === 'external-ai-tools' }"
           >
-            <Search :size="18" /><span>{{ t('External AI tools') }}</span>
+            <Search :size="18" /><span>{{ t('Multi-AI Search') }}</span>
           </RouterLink>
         </nav>
         <div class="sidebar-save-state">
@@ -591,7 +599,7 @@ onUnmounted(() => {
               class="nav-link"
               @click="mobileMenuOpen = false"
             >
-              <Search :size="18" /><span>{{ t('External AI tools') }}</span>
+              <Search :size="18" /><span>{{ t('Multi-AI Search') }}</span>
             </RouterLink>
           </nav>
         </div>
@@ -601,21 +609,16 @@ onUnmounted(() => {
         <GoogleAiSearch
           v-if="route.name === 'compose'"
           class="mobile-home-search"
-          :label="t('Search Google AI')"
-          :error-label="t('Could not open all 3 AI tabs or copy your text. Allow pop-ups and clipboard access, then try again.')"
-          :loading-label="t('Opening 3 AIs...')"
-          :single-loading-label="t('Opening AI...')"
-          :success-label="t('Copied to clipboard and opened all 3 AI tabs. Paste in each tab.')"
-          :single-success-label="t('Copied your prompt and opened {provider}. Paste it there.')"
-          :single-error-label="t('Could not open the AI or copy your prompt. Allow pop-ups and clipboard access, then try again.')"
-          :picker-title="t('Which AI would you like to use?')"
-          :picker-description="t('Choose one AI to open. Your prompt will be copied for you.')"
-          :cancel-label="t('Cancel')"
-          :submit-label="t('Search 3 AIs')"
-          :mobile-submit-label="t('Choose an AI')"
+          :label="t('Search Google')"
+          :clear-label="t('Clear search query')"
+          :edit-label="t('Edit search query')"
+          :error-label="t('Could not open Google Search. Allow pop-ups, then try again.')"
+          :loading-label="t('Searching Google...')"
+          :success-label="t('Opened Google AI Mode with your query.')"
+          :submit-label="t('Search AI')"
         />
         <div
-          v-if="route.name !== 'compose'"
+          v-if="route.name !== 'compose' && route.name !== 'privacy-policy'"
           class="mobile-page-title"
         >
           <span class="brand-mark">ஜெ</span><strong>{{ pageTitle }}</strong>
@@ -636,8 +639,71 @@ onUnmounted(() => {
         </section>
         <RouterView />
         <footer class="app-footer">
-          <span>© {{ new Date().getFullYear() }} Jeyamohan. All rights reserved.</span>
-          <a href="mailto:jeyamohan98@gmail.com">Contact</a>
+          <div class="footer-inner">
+            <div class="footer-contact-group">
+              <div class="footer-contact-row">
+                <span class="footer-contact-label">{{ t('Contact us:') }}</span>
+                <a
+                  :href="contactUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {{ contactUrl }} <ExternalLink
+                    :size="14"
+                    aria-hidden="true"
+                  />
+                </a>
+                <button
+                  class="footer-copy-button"
+                  type="button"
+                  :aria-label="t(contactUrlCopied ? 'Contact URL copied' : 'Copy contact URL')"
+                  :title="t(contactUrlCopied ? 'Copied' : 'Copy contact URL')"
+                  @click="copyContactUrl"
+                >
+                  <Check
+                    v-if="contactUrlCopied"
+                    :size="16"
+                    aria-hidden="true"
+                  />
+                  <Copy
+                    v-else
+                    :size="16"
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+              <span
+                v-if="contactUrlCopyFailed"
+                class="footer-copy-status"
+                role="status"
+              >{{ t('Copy failed. Select the contact URL to copy it.') }}</span>
+              <span
+                v-else-if="contactUrlCopied"
+                class="footer-copy-status"
+                role="status"
+              >{{ t('Contact URL copied') }}</span>
+            </div>
+            <nav
+              class="footer-links-row"
+              :aria-label="t('Footer links')"
+            >
+              <a
+                class="footer-email-link"
+                href="mailto:jeyamohan98@gmail.com"
+              >
+                <Mail
+                  :size="14"
+                  aria-hidden="true"
+                />
+                {{ t('Email') }}: jeyamohan98@gmail.com
+              </a>
+              <RouterLink
+                class="footer-policy-link"
+                :to="{ name: 'privacy-policy' }"
+              >{{ t('Privacy Policy') }}</RouterLink>
+            </nav>
+            <span class="footer-copyright">© {{ new Date().getFullYear() }} Jeyamohan Manoharan. {{ t('All rights reserved.') }} Version 1.2.3(1)</span>
+          </div>
         </footer>
       </main>
     </div>

@@ -29,6 +29,31 @@ function normalizePosts(value) {
   })
 }
 
+function combinePostSnapshots(primary, recovery) {
+  const combined = normalizePosts(primary)
+  const ids = new Set(combined.map((post) => post.id))
+  for (const post of normalizePosts(recovery)) {
+    if (!ids.has(post.id)) {
+      combined.push(post)
+      ids.add(post.id)
+    }
+  }
+  return combined
+}
+
+function readPostCache() {
+  try {
+    const value = JSON.parse(localStorage.getItem(POSTS_KEY) || '[]')
+    const posts = Array.isArray(value) ? value : value?.posts
+    return {
+      posts: normalizePosts(posts),
+      savedAt: Number.isFinite(value?.savedAt) ? value.savedAt : 0,
+    }
+  } catch {
+    return { posts: [], savedAt: 0 }
+  }
+}
+
 function openPostsDatabase() {
   if (!globalThis.indexedDB) return Promise.reject(new Error('IndexedDB is unavailable.'))
   if (!databasePromise) {
@@ -51,16 +76,19 @@ function readPostsSnapshot(database) {
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(POSTS_STORE, 'readonly')
     const request = transaction.objectStore(POSTS_STORE).get(POSTS_SNAPSHOT_ID)
-    request.onsuccess = () => resolve(request.result?.posts)
+    request.onsuccess = () => resolve({
+      posts: Array.isArray(request.result?.posts) ? request.result.posts : [],
+      savedAt: Number.isFinite(request.result?.savedAt) ? request.result.savedAt : 0,
+    })
     request.onerror = () => reject(request.error || new Error('Could not read locally saved posts.'))
     transaction.onabort = () => reject(transaction.error || new Error('Could not read locally saved posts.'))
   })
 }
 
-function writePostsSnapshot(database, posts) {
+function writePostsSnapshot(database, posts, savedAt) {
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(POSTS_STORE, 'readwrite')
-    transaction.objectStore(POSTS_STORE).put({ id: POSTS_SNAPSHOT_ID, posts })
+    transaction.objectStore(POSTS_STORE).put({ id: POSTS_SNAPSHOT_ID, posts, savedAt })
     transaction.oncomplete = resolve
     transaction.onerror = () => reject(transaction.error || new Error('Could not save locally queued posts.'))
     transaction.onabort = () => reject(transaction.error || new Error('Could not save locally queued posts.'))
@@ -68,12 +96,7 @@ function writePostsSnapshot(database, posts) {
 }
 
 export function loadPosts() {
-  try {
-    const value = JSON.parse(localStorage.getItem(POSTS_KEY) || '[]')
-    return normalizePosts(value)
-  } catch {
-    return []
-  }
+  return readPostCache().posts
 }
 
 export function loadPostDraft() {
@@ -92,30 +115,43 @@ export function savePostDraft(text) {
 }
 
 export async function loadStoredPosts() {
-  const cachedPosts = loadPosts()
+  const cached = readPostCache()
   try {
     const database = await openPostsDatabase()
-    const storedPosts = await readPostsSnapshot(database)
-    if (Array.isArray(storedPosts)) return normalizePosts(storedPosts)
-    if (cachedPosts.length) await writePostsSnapshot(database, cachedPosts)
-    return cachedPosts
+    const stored = await readPostsSnapshot(database)
+    const cacheIsNewer = cached.savedAt > stored.savedAt
+    const primary = cacheIsNewer ? cached.posts : stored.posts
+    const recovery = cacheIsNewer ? stored.posts : cached.posts
+    const recoveredPosts = combinePostSnapshots(primary, recovery)
+    const recoveredAt = Math.max(cached.savedAt, stored.savedAt)
+    const needsRecoveryWrite = recoveredPosts.length !== stored.posts.length
+      || stored.savedAt !== recoveredAt
+    if (needsRecoveryWrite && recoveredPosts.length) {
+      await writePostsSnapshot(database, recoveredPosts, recoveredAt || Date.now())
+    }
+    return recoveredPosts
   } catch {
-    return cachedPosts
+    return cached.posts
   }
 }
 
 export async function savePosts(posts) {
+  const snapshot = normalizePosts(posts)
+  const savedAt = Date.now()
+  let cacheSaved = false
+  try {
+    localStorage.setItem(POSTS_KEY, JSON.stringify({ version: 1, savedAt, posts: snapshot }))
+    cacheSaved = true
+  } catch {
+    // Large images can exceed localStorage; IndexedDB remains the primary store.
+  }
+
   try {
     const database = await openPostsDatabase()
-    await writePostsSnapshot(database, posts)
+    await writePostsSnapshot(database, snapshot, savedAt)
     return true
   } catch {
-    try {
-      localStorage.setItem(POSTS_KEY, JSON.stringify(posts))
-      return true
-    } catch {
-      return false
-    }
+    return cacheSaved
   }
 }
 

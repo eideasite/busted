@@ -109,12 +109,13 @@ watch(theme, (value) => {
 }, { immediate: true })
 
 watch(language, (value) => {
+  document.documentElement.lang = value
   try {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, value)
   } catch {
     notifyAppError('The language preference could not be saved in this browser.')
   }
-})
+}, { immediate: true })
 
 function replaceWorkspace(next) {
   workspace.value = next
@@ -138,13 +139,39 @@ function createNewArticle() {
 
 function discardArticle(id) {
   if (!workspace.value.articles.some((item) => item.id === id)) return false
+  const nextBookmarks = bookmarkedIds.value.filter((articleId) => articleId !== id)
+  const nextShortcuts = shortcutIds.value.filter((articleId) => articleId !== id)
+  const bookmarksSaved = nextBookmarks.length === bookmarkedIds.value.length
+    || saveBookmarkedArticleIds(nextBookmarks)
+  const shortcutsSaved = nextShortcuts.length === shortcutIds.value.length
+    || saveHomeShortcutArticleIds(nextShortcuts)
+  bookmarkedIds.value = nextBookmarks
+  shortcutIds.value = nextShortcuts
   replaceWorkspace({ ...workspace.value, articles: workspace.value.articles.filter((item) => item.id !== id) })
+  if (!bookmarksSaved || !shortcutsSaved) notifyAppError('The article was removed, but a saved bookmark or shortcut could not be updated.')
   return true
 }
 
 async function createPost(post) {
   await postsReady
   const next = [createLocalPost(post), ...posts.value]
+  if (!await savePosts(next)) return false
+  posts.value = next
+  return true
+}
+
+async function updatePost(postId, patch) {
+  await postsReady
+  const current = posts.value.find((post) => post.id === postId)
+  if (!current) return false
+
+  const next = posts.value.map((post) => post.id === postId
+    ? {
+      ...post,
+      text: typeof patch.text === 'string' ? patch.text.trim() : post.text,
+      image: patch.image === undefined ? post.image : patch.image,
+    }
+    : post)
   if (!await savePosts(next)) return false
   posts.value = next
   return true
@@ -217,11 +244,11 @@ async function mergeBackupSnapshot(snapshot) {
     const bookmarkIds = Array.isArray(state.bookmarks)
       ? state.bookmarks.filter((id) => typeof id === 'string' && id.trim())
       : []
-    const shortcutIds = Array.isArray(state.shortcuts)
+    const importedShortcutIds = Array.isArray(state.shortcuts)
       ? state.shortcuts.filter((id) => typeof id === 'string' && id.trim())
       : []
     const mergedBookmarks = [...new Set([...bookmarkedIds.value, ...bookmarkIds])]
-    const mergedShortcuts = [...new Set([...shortcutIds.value, ...shortcutIds])]
+    const mergedShortcuts = [...new Set([...shortcutIds.value, ...importedShortcutIds])]
     if (!saveBookmarkedArticleIds(mergedBookmarks) || !saveHomeShortcutArticleIds(mergedShortcuts)) {
       throw new Error('Writing data was imported, but some saved article lists could not be merged.')
     }
@@ -315,6 +342,7 @@ export function useWorkspace() {
     createNewArticle,
     discardArticle,
     createPost,
+    updatePost,
     mergeBackupSnapshot,
     toggleBookmark,
     toggleShortcut,

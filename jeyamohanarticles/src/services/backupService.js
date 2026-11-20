@@ -7,8 +7,11 @@ import { loadStoredPosts } from './postStorage.js'
 export const MAX_BACKUP_BYTES = 387_000_000
 export const MAX_IMPORTED_FILE_BYTES = 4 * 1024 * 1024
 
-const BACKUP_FORMAT = 'omaara-local-backup'
-const POSTS_FORMAT = 'omaara-posts-export'
+const BACKUP_FORMAT = 'jeyamohan-local-backup'
+const POSTS_FORMAT = 'jeyamohan-posts-export'
+const LEGACY_BACKUP_FORMAT = 'omaara-local-backup'
+const LEGACY_POSTS_FORMAT = 'omaara-posts-export'
+const SUPPORTED_FORMATS = [BACKUP_FORMAT, POSTS_FORMAT, LEGACY_BACKUP_FORMAT, LEGACY_POSTS_FORMAT]
 const BACKUP_VERSION = 1
 const TARGET_ARCHIVE_BYTES = 380_000_000
 const POSTS_STORAGE_KEY = 'jeyamohan-local-posts-v1'
@@ -146,7 +149,7 @@ export async function downloadFullBackup(snapshot, onProgress) {
     records,
     state: snapshot.state,
     format: BACKUP_FORMAT,
-    filenamePrefix: 'omaara-backup',
+    filenamePrefix: 'jeyamohan-backup',
     onProgress,
   })
 }
@@ -159,7 +162,7 @@ export async function downloadPostsArchive(posts, onProgress) {
   await downloadRecordArchives({
     records,
     format: POSTS_FORMAT,
-    filenamePrefix: 'omaara-posts',
+    filenamePrefix: 'jeyamohan-posts',
     onProgress,
   })
 }
@@ -192,8 +195,8 @@ export async function readBackupArchive(file) {
   } catch {
     throw new Error('The ZIP backup manifest is invalid.')
   }
-  if (manifest?.version !== BACKUP_VERSION || ![BACKUP_FORMAT, POSTS_FORMAT].includes(manifest.format)) {
-    throw new Error('This ZIP is not a supported Omaara backup.')
+  if (manifest?.version !== BACKUP_VERSION || !SUPPORTED_FORMATS.includes(manifest.format)) {
+    throw new Error('This ZIP is not a supported Jeyamohan backup.')
   }
 
   const snapshot = { articles: [], posts: [], highlights: [], state: null }
@@ -207,8 +210,9 @@ export async function readBackupArchive(file) {
       throw new Error(`The ZIP contains invalid JSON: ${entry.name}`)
     }
     if (!validIdRecord(record)) throw new Error(`The ZIP contains an item without a valid ID: ${entry.name}`)
-    if (entry.name.startsWith('articles/')) snapshot.articles.push(record)
-    else if (entry.name.startsWith('posts/')) snapshot.posts.push(record)
+    const lowerName = entry.name.toLowerCase()
+    if (lowerName.startsWith('articles/')) snapshot.articles.push(record)
+    else if (lowerName.startsWith('posts/')) snapshot.posts.push(record)
     else snapshot.highlights.push(record)
   }
 
@@ -223,7 +227,7 @@ export async function readBackupArchive(file) {
       throw new Error('The ZIP app settings file is invalid.')
     }
   }
-  if (manifest.format === BACKUP_FORMAT && !snapshot.state) {
+  if ([BACKUP_FORMAT, LEGACY_BACKUP_FORMAT].includes(manifest.format) && !snapshot.state) {
     throw new Error('This backup ZIP is missing its app settings file.')
   }
   return snapshot

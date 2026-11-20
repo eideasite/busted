@@ -144,7 +144,7 @@ async function importFiles(event) {
         if (!saved) throw new Error(t('Could not save imported file: {name}.').replace('{name}', file.name))
         importedPosts += 1
       } else {
-        throw new Error(t('Unsupported file type: {name}. Choose an Omaara ZIP, TXT, or PNG/JPEG/GIF/WebP image.')
+        throw new Error(t('Unsupported file type: {name}. Choose a Jeyamohan ZIP, TXT, or PNG/JPEG/GIF/WebP image.')
           .replace('{name}', file.name))
       }
       processed += 1
@@ -262,10 +262,10 @@ function goHome() {
       >
     </section>
 
-    <section class="backup-rack-section">
-      <div class="backup-rack-heading">
+    <section class="backup-archive-section">
+      <div class="backup-archive-heading">
         <div>
-          <h2>{{ t('Post backup rack') }} <span class="count-badge">{{ sortedPosts.length }}</span></h2>
+          <h2>{{ t('Post backup archive') }} <span class="count-badge">{{ sortedPosts.length }}</span></h2>
           <p>{{ t('Select multiple posts to download as a date-organized ZIP. Imported TXT and image files appear on Home as posts.') }}</p>
         </div>
         <div class="backup-action-buttons">
@@ -295,7 +295,7 @@ function goHome() {
       </p>
       <div
         v-else
-        class="backup-post-rack"
+        class="backup-post-archive"
       >
         <label
           v-for="post in sortedPosts"

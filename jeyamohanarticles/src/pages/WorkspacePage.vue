@@ -4,8 +4,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Archive,
+  Braces,
   Bookmark,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock3,
@@ -14,10 +16,14 @@ import {
   FilePlus2,
   Maximize2,
   Minimize2,
+  MoreVertical,
   House,
   ImagePlus,
+  Link,
   Mic,
+  Minus,
   Pin,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
@@ -25,6 +31,8 @@ import {
   Smile,
   Sparkles,
   Trash2,
+  Undo2,
+  Redo2,
   X,
 } from 'lucide-vue-next'
 import { useWorkspace } from '../stores/workspace.js'
@@ -35,13 +43,20 @@ import { loadPostDraft, savePostDraft } from '../services/postStorage.js'
 import { estimateBrowserStorage } from '../services/browserStorage.js'
 import { formatDate } from '../utils/formatDate.js'
 import { getArticleExcerpt, getArticleTitle, getWordCount } from '../utils/article.js'
-import { richTextToHtml, richTextToPlainText, sanitizeRichTextHtml } from '../utils/richText.js'
+import {
+  escapeHtml,
+  isSafeRichTextUrl,
+  richTextToHtml,
+  richTextToPlainText,
+  sanitizeRichTextHtml,
+} from '../utils/richText.js'
 import { publishLocally, scheduleLocally } from '../services/publishingService.js'
 import { makeSafeFilename } from '../utils/article.js'
 import { translate } from '../i18n.js'
 import HomeHighlightsSection from '../components/home/HomeHighlightsSection.vue'
 import LoadingDots from '../components/common/LoadingDots.vue'
 import AiProviderPicker from '../components/common/AiProviderPicker.vue'
+import ReadAloudControls from '../components/common/ReadAloudControls.vue'
 import ProfileAvatar from '../components/common/ProfileAvatar.vue'
 import { AI_PROVIDERS, openAiProviderTabs } from '../services/aiSearch.js'
 
@@ -59,6 +74,7 @@ const {
   createNewArticle,
   discardArticle,
   createPost,
+  updatePost: persistPostChanges,
   toggleBookmark,
   toggleShortcut,
   saveHighlightCollections,
@@ -77,8 +93,13 @@ watch(postText, (text) => {
   postDraftStorageError.value = !savePostDraft(text)
 }, { flush: 'sync' })
 const postImage = ref(null)
+const editingPost = ref(null)
+const postEditText = ref('')
+const postEditImage = ref(null)
+const activePostText = computed(() => editingPost.value ? postEditText.value : postText.value)
+const activePostImage = computed(() => editingPost.value ? postEditImage.value : postImage.value)
+const postMenuId = ref('')
 const postSaving = ref(false)
-const postPhase = ref('idle')
 const postDialogOpen = ref(false)
 const postTextArea = ref(null)
 const emojiPickerOpen = ref(false)
@@ -86,6 +107,22 @@ const imageInput = ref(null)
 const recognition = ref(null)
 const dictating = ref(false)
 const editorElement = ref(null)
+const articleImageInput = ref(null)
+const formatStyleMenuElement = ref(null)
+const articleEditorSelection = ref(null)
+const mentionRange = ref(null)
+const mentionStartOffset = ref(0)
+const mentionQuery = ref('')
+const mentionPickerOpen = ref(false)
+const mentionActiveIndex = ref(0)
+const mentionPickerPosition = ref({})
+const linkEditorOpen = ref(false)
+const linkUrl = ref('')
+const linkText = ref('')
+const linkInput = ref(null)
+const bodyUndoStack = ref([])
+const bodyRedoStack = ref([])
+let lastEditorBody = ''
 const articleFilter = ref('all')
 const dialog = ref(null)
 const scheduledAt = ref('')
@@ -94,6 +131,7 @@ const highlightText = ref('')
 const selectedCollectionId = ref('')
 const highlightManagerView = ref('closed')
 const highlightDraft = ref(null)
+const highlightPreview = ref(null)
 const highlightImageInput = ref(null)
 const highlightPhotosLoading = ref(false)
 const profileForm = ref({ ...workspace.value.profile })
@@ -105,12 +143,21 @@ watch(profileForm, (profile) => {
   workspace.value.profile = { ...profile }
 }, { deep: true, flush: 'sync' })
 const externalAiPrompt = ref('')
+const externalAiImage = ref(null)
+const externalAiImageHelperEnabled = ref(false)
+const externalAiImageError = ref('')
 const externalAiPromptSearching = ref(false)
 const externalAiPromptStorageError = ref(false)
 const externalAiProviderPickerOpen = ref(false)
 const externalAiPendingPrompt = ref('')
 const mobileViewportQuery = window.matchMedia('(max-width: 700px)')
 const mobileViewport = ref(mobileViewportQuery.matches)
+const oneHandPreferencesStorageKey = 'jeyamohan-one-hand-editor-v1'
+const initialOneHandPreferences = loadOneHandPreferences()
+const oneHandMode = ref(initialOneHandPreferences.enabled)
+const oneHandSide = ref(initialOneHandPreferences.side)
+const visualKeyboardInset = ref(0)
+const oneHandStyle = computed(() => ({ '--keyboard-inset': `${visualKeyboardInset.value}px` }))
 const avatarOptions = ['✍️', '🙂', '😊', '🌿', '📚', '✨', '🖋️']
 const fontFamilyOptions = [
   { value: 'inter', label: 'Inter', css: "'Inter', 'Noto Sans Tamil', 'Latha', 'Nirmala UI', system-ui, sans-serif" },
@@ -118,12 +165,42 @@ const fontFamilyOptions = [
   { value: 'arial', label: 'Arial', css: "Arial, 'Noto Sans Tamil', 'Latha', 'Nirmala UI', sans-serif" },
   { value: 'open-sans', label: 'Open Sans', css: "'Open Sans', 'Noto Sans Tamil', 'Latha', 'Nirmala UI', sans-serif" },
 ]
+const displayZoomOptions = [
+  { value: 'auto', label: 'Auto (100%)', scale: 1 },
+  { value: '54%', label: '54%', scale: 0.54 },
+  { value: '87%', label: '87%', scale: 0.87 },
+  { value: '124%', label: '124%', scale: 1.24 },
+  { value: '146%', label: '146%', scale: 1.46 },
+  { value: '187%', label: '187%', scale: 1.87 },
+]
+function getDisplayZoomOption(value) {
+  return displayZoomOptions.find((option) => option.value === value) || displayZoomOptions[0]
+}
 function getFontFamilyOption(value) {
   return fontFamilyOptions.find((option) => option.value === value) || fontFamilyOptions[0]
 }
-const accessibility = ref({ fontScale: 1, fontFamily: 'inter', boldText: false, outlineText: false })
+const accessibility = ref({
+  displayZoom: 'auto',
+  fontScale: 1,
+  fontFamily: 'inter',
+  boldText: false,
+  outlineText: false,
+  highContrast: false,
+  reduceBlur: false,
+  reduceMotion: false,
+  removeAnimations: false,
+  colorFilter: 'none',
+})
 const message = ref('')
+const messageTone = ref('success')
 const messageTimer = ref()
+const reviewChecksStorageKey = 'jeyamohan-article-review-checks-v1'
+const reviewItems = [
+  { key: 'title', label: 'The title clearly describes the article.' },
+  { key: 'facts', label: 'Names, facts, and links have been checked.' },
+  { key: 'proofread', label: 'I have read the article once before publishing.' },
+]
+const reviewChecksByArticle = ref(loadReviewChecks())
 const externalAiPromptStorageKey = 'jeyamohan-external-ai-prompt-v1'
 const externalAiProviders = AI_PROVIDERS
 const postEmojis = ['🙂', '😊', '❤️', '😂', '🙏', '✨']
@@ -132,14 +209,33 @@ try {
   const savedAccessibility = JSON.parse(localStorage.getItem('jeyamohan-accessibility-settings-v1') || 'null')
   if (savedAccessibility && typeof savedAccessibility === 'object') {
     accessibility.value = {
+      displayZoom: getDisplayZoomOption(savedAccessibility.displayZoom).value,
       fontScale: Number.isFinite(savedAccessibility.fontScale) ? Math.min(1.3, Math.max(0.9, savedAccessibility.fontScale)) : 1,
       fontFamily: getFontFamilyOption(savedAccessibility.fontFamily).value,
       boldText: savedAccessibility.boldText === true,
       outlineText: savedAccessibility.outlineText === true,
+      highContrast: savedAccessibility.highContrast === true,
+      reduceBlur: savedAccessibility.reduceBlur === true,
+      reduceMotion: savedAccessibility.reduceMotion === true,
+      removeAnimations: savedAccessibility.removeAnimations === true,
+      colorFilter: ['none', 'invert', 'grayscale', 'low-saturation'].includes(savedAccessibility.colorFilter)
+        ? savedAccessibility.colorFilter
+        : 'none',
     }
   }
 } catch {
-  accessibility.value = { fontScale: 1, fontFamily: 'inter', boldText: false, outlineText: false }
+  accessibility.value = {
+    displayZoom: 'auto',
+    fontScale: 1,
+    fontFamily: 'inter',
+    boldText: false,
+    outlineText: false,
+    highContrast: false,
+    reduceBlur: false,
+    reduceMotion: false,
+    removeAnimations: false,
+    colorFilter: 'none',
+  }
 }
 
 const page = computed(() => String(route.name || 'not-found'))
@@ -155,6 +251,69 @@ const currentArticle = computed(() => {
   return workspace.value.articles.find((article) => article.id === requestedId)
     || workspace.value.articles[0]
     || null
+})
+const completedReviewCount = computed(() => {
+  const checks = reviewChecksByArticle.value[currentArticle.value?.id] || {}
+  return reviewItems.filter((item) => checks[item.key]).length
+})
+const writingIntentOpen = ref(false)
+const reviewChecklistOpen = ref(false)
+
+function loadReviewChecks() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(reviewChecksStorageKey) || '{}')
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {}
+    return Object.fromEntries(Object.entries(saved).map(([articleId, checks]) => [
+      articleId,
+      Object.fromEntries(reviewItems.map((item) => [item.key, checks?.[item.key] === true])),
+    ]))
+  } catch {
+    return {}
+  }
+}
+
+function loadOneHandPreferences() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(oneHandPreferencesStorageKey) || 'null')
+    return {
+      enabled: saved?.enabled === true,
+      side: saved?.side === 'left' ? 'left' : 'right',
+    }
+  } catch {
+    return { enabled: false, side: 'right' }
+  }
+}
+
+watch(reviewChecksByArticle, (checks) => {
+  try {
+    localStorage.setItem(reviewChecksStorageKey, JSON.stringify(checks))
+  } catch {
+    // Keep checklist interaction available for this session if storage is unavailable.
+  }
+}, { deep: true, flush: 'sync' })
+
+watch([oneHandMode, oneHandSide], ([enabled, side]) => {
+  try {
+    localStorage.setItem(oneHandPreferencesStorageKey, JSON.stringify({ enabled, side }))
+  } catch {
+    // The editor remains usable if the preference cannot be stored.
+  }
+}, { flush: 'sync' })
+
+function setReviewCheck(key, checked) {
+  if (!currentArticle.value) return
+  const articleId = currentArticle.value.id
+  reviewChecksByArticle.value = {
+    ...reviewChecksByArticle.value,
+    [articleId]: {
+      ...reviewChecksByArticle.value[articleId],
+      [key]: checked,
+    },
+  }
+}
+const readAloudText = computed(() => {
+  if (!currentArticle.value) return ''
+  return `${getArticleTitle(currentArticle.value)}\n\n${richTextToPlainText(currentArticle.value.body || '')}`.trim()
 })
 const activeArticles = computed(() => workspace.value.articles.filter((article) => !article.archived))
 const archivedArticles = computed(() => workspace.value.articles.filter((article) => article.archived))
@@ -183,7 +342,35 @@ const articleBodyText = computed(() => getArticleExcerpt(currentArticle.value?.b
 const wordCount = computed(() => getWordCount(currentArticle.value?.body || ''))
 const dateLocale = computed(() => language.value === 'ta' ? 'ta-IN' : 'en-GB')
 const t = (text) => translate(text, language.value)
+const readAloudLabels = computed(() => ({
+  readAloud: t('Read aloud'),
+  play: t('Play'),
+  pause: t('Pause'),
+  resume: t('Resume'),
+  stop: t('Stop'),
+  voice: t('Preferred voice'),
+  systemVoice: t('Use system voice'),
+  speed: t('Speech rate'),
+  progress: t('Reading progress'),
+  speaking: t('Speaking...'),
+  paused: t('Paused'),
+  finished: t('Finished reading.'),
+  unsupported: t('Text-to-speech is not supported by this browser.'),
+  failed: t('Read aloud could not continue. Try another voice or restart playback.'),
+}))
 const profileName = computed(() => workspace.value.profile.name || 'Jeyamohan')
+const mentionCandidates = computed(() => {
+  const names = new Set([profileName.value])
+  const articleBody = currentArticle.value?.body || ''
+  for (const match of articleBody.matchAll(/@([^\s<]+)/g)) names.add(match[1])
+
+  const query = mentionQuery.value.toLocaleLowerCase()
+  const matches = [...names].filter((name) => name.toLocaleLowerCase().includes(query))
+  if (query && !matches.some((name) => name.toLocaleLowerCase() === query)) {
+    matches.push(mentionQuery.value)
+  }
+  return matches.slice(0, 6)
+})
 const browserStorageEstimate = ref({ status: 'idle', usage: 0, quota: 0 })
 const browserStorageUsageRatio = computed(() => browserStorageEstimate.value.quota
   ? Math.min(1, browserStorageEstimate.value.usage / browserStorageEstimate.value.quota)
@@ -210,18 +397,28 @@ async function refreshBrowserStorageEstimate() {
 
 watch(accessibility, (settings) => {
   document.documentElement.style.setProperty('--app-font-scale', String(settings.fontScale))
+  document.documentElement.style.setProperty('--app-display-scale', String(getDisplayZoomOption(settings.displayZoom).scale))
   document.documentElement.style.setProperty('--app-font-family', getFontFamilyOption(settings.fontFamily).css)
   document.documentElement.classList.toggle('accessibility-bold', settings.boldText)
   document.documentElement.classList.toggle('accessibility-outline', settings.outlineText)
+  document.documentElement.classList.toggle('accessibility-high-contrast', settings.highContrast)
+  document.documentElement.classList.toggle('accessibility-reduce-blur', settings.reduceBlur)
+  document.documentElement.classList.toggle('accessibility-reduce-motion', settings.reduceMotion)
+  document.documentElement.classList.toggle('accessibility-no-animations', settings.removeAnimations)
+  document.documentElement.classList.toggle('accessibility-filter-invert', settings.colorFilter === 'invert')
+  document.documentElement.classList.toggle('accessibility-filter-grayscale', settings.colorFilter === 'grayscale')
+  document.documentElement.classList.toggle('accessibility-filter-low-saturation', settings.colorFilter === 'low-saturation')
   try {
     localStorage.setItem('jeyamohan-accessibility-settings-v1', JSON.stringify(settings))
   } catch {
-    showMessage('Accessibility settings could not be saved in this browser.')
+    showMessage('Accessibility settings could not be saved in this browser.', 'error')
   }
 }, { deep: true, immediate: true })
 
-function showMessage(text) {
-  message.value = text
+function showMessage(text, tone = 'success') {
+  messageTone.value = tone
+  const icon = tone === 'error' ? '❌' : tone === 'warning' ? '⚠️' : '✅'
+  message.value = `${icon} ${text}`
   window.clearTimeout(messageTimer.value)
   messageTimer.value = window.setTimeout(() => { message.value = '' }, 3500)
 }
@@ -237,7 +434,7 @@ watch(focusMode, (enabled) => {
   try {
     localStorage.setItem(FOCUS_MODE_STORAGE_KEY, enabled ? 'enabled' : 'disabled')
   } catch {
-    showMessage(t('Focus mode preference could not be saved in this browser.'))
+    showMessage(t('Focus mode preference could not be saved in this browser.'), 'error')
   }
   updateFocusModePageClass()
 }, { flush: 'sync' })
@@ -249,7 +446,23 @@ watch(page, (currentPage) => {
 
 function updateMobileViewport() {
   mobileViewport.value = mobileViewportQuery.matches
+  if (mobileViewport.value) closeMentionPicker()
+  updateVisualKeyboardInset()
 }
+
+function updateVisualKeyboardInset() {
+  const viewport = window.visualViewport
+  if (!oneHandMode.value || !viewport) {
+    visualKeyboardInset.value = 0
+    return
+  }
+  // Browsers resize different viewports for the on-screen keyboard. Use the
+  // visual viewport when available; don't infer keyboard height from innerHeight.
+  const inset = window.innerHeight - viewport.height - viewport.offsetTop
+  visualKeyboardInset.value = inset > 120 ? Math.round(inset) : 0
+}
+
+watch(oneHandMode, updateVisualKeyboardInset, { flush: 'post' })
 
 try {
   externalAiPrompt.value = localStorage.getItem(externalAiPromptStorageKey) || ''
@@ -272,11 +485,54 @@ function handleExternalAiPromptKeydown(event) {
   openPromptInAllAiTools()
 }
 
+async function handleExternalAiImage(event) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  externalAiImageError.value = ''
+  externalAiImage.value = null
+  if (!file) return
+  if (!file.type.startsWith('image/')) {
+    externalAiImageError.value = 'Choose an image file.'
+    return
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    externalAiImageError.value = 'Choose an image smaller than 10 MB.'
+    return
+  }
+  try {
+    const bitmap = await createImageBitmap(file)
+    const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    bitmap.close()
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.72))
+    if (!blob) throw new Error('Could not prepare this image.')
+    if (blob.size > 700 * 1024) {
+      externalAiImageError.value = 'This image is too large to hand off safely. Choose a smaller image.'
+      return
+    }
+    externalAiImage.value = {
+      name: file.name,
+      type: 'image/jpeg',
+      dataUrl: await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.onerror = () => reject(reader.error)
+        reader.readAsDataURL(blob)
+      }),
+    }
+  } catch {
+    externalAiImageError.value = 'Could not prepare this image. Try another image file.'
+  }
+}
+
 async function openPromptInAllAiTools() {
   if (externalAiPromptSearching.value) return
   const prompt = externalAiPrompt.value
   if (!prompt.trim()) {
-    showMessage(t('Enter a prompt to continue.'))
+    showMessage(t('Enter a prompt to continue.'), 'warning')
     return
   }
 
@@ -299,14 +555,34 @@ function openPromptWithProvider(provider) {
 async function openPromptWithProviders(prompt, providers = AI_PROVIDERS) {
   externalAiPromptSearching.value = true
   try {
-    await openAiProviderTabs(prompt, providers)
-    showMessage(providers.length === 1
-      ? t('Copied your prompt and opened {provider}. Paste it there.').replace('{provider}', providers[0].name)
-      : t('Copied to clipboard and opened all 3 AI tabs. Paste in each tab.'))
+    const handoffImage = externalAiImageHelperEnabled.value ? externalAiImage.value : null
+    const result = await openAiProviderTabs(prompt, providers, handoffImage)
+    if (result?.imageIncluded) {
+      showMessage('Prompt and image handed to the browser helper. If the provider page cannot attach it, upload it manually. The image stays selected here.')
+      return
+    }
+    if (externalAiImage.value) {
+      showMessage('Prompt opened and copied. The image stays in this app; attach it manually in the AI tab.')
+      return
+    }
+    if (!result?.copied) {
+      showMessage(t('Opened {opened} of {total} AI tabs, but clipboard copy failed. The helper may still send it; the prompt remains here for manual paste.')
+        .replace('{opened}', String(result?.opened || 0))
+        .replace('{total}', String(result?.total || providers.length)), 'warning')
+    } else if (result.opened < result.total) {
+      showMessage(t('Opened {opened} of {total} AI tabs. The browser helper sends the prompt automatically; otherwise paste the copied prompt into each open tab.')
+        .replace('{opened}', String(result.opened))
+        .replace('{total}', String(result.total)), 'warning')
+    } else {
+      showMessage(providers.length === 1
+        ? t('Opened {provider} and copied your prompt. The browser helper sends it automatically; without the helper, paste it there.')
+          .replace('{provider}', providers[0].name)
+        : t('Opened all 3 AI tabs and copied your prompt. The browser helper sends it automatically; without the helper, paste it in each tab.'))
+    }
   } catch {
     showMessage(providers.length === 1
       ? t('Could not open the AI or copy your prompt. Allow pop-ups and clipboard access, then try again.')
-      : t('Could not open all 3 AI tabs or copy your text. Allow pop-ups and clipboard access, then try again.'))
+      : t('Could not open all 3 AI tabs or copy your text. Allow pop-ups and clipboard access, then try again.'), 'error')
   } finally {
     externalAiPromptSearching.value = false
   }
@@ -323,55 +599,37 @@ function copyTextToClipboard(text) {
 
 async function copyPost(post) {
   if (!post.text) {
-    showMessage(t('This post has no text to copy.'))
+    showMessage(t('This post has no text to copy.'), 'warning')
     return
   }
   try {
     await copyTextToClipboard(post.text)
     showMessage(t('Post copied. Paste it wherever you need.'))
   } catch {
-    showMessage(t('Could not copy the post. Select and copy the text instead.'))
+    showMessage(t('Could not copy the post. Select and copy the text instead.'), 'error')
   }
 }
 
 function copyExternalAiPrompt() {
   const prompt = externalAiPrompt.value
   if (!prompt.trim()) {
-    showMessage('Enter a prompt to continue.')
+    showMessage('Enter a prompt to continue.', 'warning')
     return
   }
   copyTextToClipboard(prompt)
-    .then(() => showMessage('Prompt copied. Paste it into an AI service when you are ready.'))
-    .catch(() => showMessage('Could not copy the prompt. It remains saved here; select it and copy it manually.'))
+    .then(() => showMessage(externalAiImage.value
+      ? 'Prompt copied. The image is not included in clipboard; keep it here to use with the AI service.'
+      : 'Prompt copied. Paste it into an AI service when you are ready.'))
+    .catch(() => showMessage('Could not copy the prompt. It remains saved here; select it and copy it manually.', 'error'))
 }
 
 function openExternalAiTools(providers) {
   const prompt = externalAiPrompt.value
   if (!prompt.trim()) {
-    showMessage('Enter a prompt to continue.')
+    showMessage('Enter a prompt to continue.', 'warning')
     return
   }
-
-  let openFailed = false
-  for (const provider of providers) {
-    try {
-      const tab = window.open(provider.url, '_blank')
-      if (!tab) {
-        openFailed = true
-      } else {
-        tab.opener = null
-      }
-    } catch {
-      openFailed = true
-    }
-  }
-
-  const copiedMessage = providers.length === 1
-    ? 'Prompt copied. Paste it into the AI tab, then send it there.'
-    : 'Prompt copied. Paste it into each AI tab, then send it there.'
-  copyTextToClipboard(prompt)
-    .then(() => showMessage(openFailed ? 'Could not open an AI tab. Allow pop-ups and try again.' : copiedMessage))
-    .catch(() => showMessage('Could not copy the prompt. It remains saved here; select it and copy it manually.'))
+  openPromptWithProviders(prompt, providers)
 }
 
 function go(name, articleId) {
@@ -400,8 +658,12 @@ function closeDialog() {
   dialog.value = null
 }
 
-async function openPostDialog() {
+async function openPostDialog(post = null) {
   if (postSaving.value) return
+  if (!post || typeof post.id !== 'string') post = null
+  editingPost.value = post
+  postEditText.value = post?.text || ''
+  postEditImage.value = post?.image ? { ...post.image } : null
   postDialogOpen.value = true
   emojiPickerOpen.value = false
   await nextTick()
@@ -414,13 +676,26 @@ function closePostDialog() {
   dictating.value = false
   postDialogOpen.value = false
   emojiPickerOpen.value = false
+  editingPost.value = null
+  postEditText.value = ''
+  postEditImage.value = null
+}
+
+function setActivePostText(value) {
+  if (editingPost.value) postEditText.value = value
+  else postText.value = value
+}
+
+function updateActivePostText(event) {
+  setActivePostText(event.target.value)
 }
 
 async function insertPostEmoji(emoji) {
   const textarea = postTextArea.value
-  const start = textarea?.selectionStart ?? postText.value.length
-  const end = textarea?.selectionEnd ?? postText.value.length
-  postText.value = `${postText.value.slice(0, start)}${emoji}${postText.value.slice(end)}`
+  const text = activePostText.value
+  const start = textarea?.selectionStart ?? text.length
+  const end = textarea?.selectionEnd ?? text.length
+  setActivePostText(`${text.slice(0, start)}${emoji}${text.slice(end)}`)
   emojiPickerOpen.value = false
   await nextTick()
   textarea?.focus()
@@ -430,7 +705,7 @@ async function insertPostEmoji(emoji) {
 function updateProfile() {
   const name = profileForm.value.name.trim()
   if (!name) {
-    showMessage('Enter a profile name before saving.')
+    showMessage('Enter a profile name before saving.', 'warning')
     return
   }
   workspace.value.profile = { ...profileForm.value, name }
@@ -443,52 +718,76 @@ function handlePostImage(event) {
   event.target.value = ''
   if (!file) return
   if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.type) || file.size > 4 * 1024 * 1024) {
-    showMessage('Choose a PNG, JPEG, GIF, or WebP image up to 4 MB.')
+    showMessage('Choose a PNG, JPEG, GIF, or WebP image up to 4 MB.', 'warning')
     return
   }
   const reader = new FileReader()
-  reader.onload = () => { postImage.value = { src: String(reader.result), name: file.name } }
-  reader.onerror = () => showMessage('Could not read that image.')
+  reader.onload = () => {
+    const image = { src: String(reader.result), name: file.name }
+    if (editingPost.value) postEditImage.value = image
+    else postImage.value = image
+  }
+  reader.onerror = () => showMessage('Could not read that image.', 'error')
   reader.readAsDataURL(file)
 }
 
 async function submitPost() {
-  if (postSaving.value || (!postText.value.trim() && !postImage.value)) return
+  if (postSaving.value || (!activePostText.value.trim() && !activePostImage.value)) return
   if (dictating.value) recognition.value?.stop()
   dictating.value = false
+
+  if (editingPost.value) {
+    postSaving.value = true
+    try {
+      const saved = await persistPostChanges(editingPost.value.id, {
+        text: postEditText.value,
+        image: postEditImage.value,
+      })
+      if (!saved) {
+        showMessage('Could not save this post in this browser.', 'error')
+        return
+      }
+      postDialogOpen.value = false
+      editingPost.value = null
+      postEditText.value = ''
+      postEditImage.value = null
+      emojiPickerOpen.value = false
+      showMessage('Post updated in this browser.')
+    } finally {
+      postSaving.value = false
+    }
+    return
+  }
+
   const submittedText = postText.value
   const submittedImage = postImage.value
   const savedOffline = !navigator.onLine
-  const startedAt = performance.now()
   postSaving.value = true
-  postPhase.value = 'loading'
   try {
-    await new Promise((resolve) => window.setTimeout(resolve, 3000))
-    postPhase.value = 'saving'
     if (!await createPost({
       text: submittedText,
       image: submittedImage,
       syncStatus: savedOffline ? 'pending' : 'local-only',
     })) {
-      showMessage('Could not save this post in this browser.')
+      showMessage('Could not save this post in this browser.', 'error')
       return
-    }
-    const savePhaseRemaining = 4000 - (performance.now() - startedAt)
-    if (savePhaseRemaining > 0) {
-      await new Promise((resolve) => window.setTimeout(resolve, savePhaseRemaining))
     }
     if (postText.value === submittedText) postText.value = ''
     if (postImage.value === submittedImage) postImage.value = null
     postDialogOpen.value = false
-    const notificationRemaining = 5000 - (performance.now() - startedAt)
-    if (notificationRemaining > 0) {
-      await new Promise((resolve) => window.setTimeout(resolve, notificationRemaining))
-    }
     showMessage(savedOffline ? 'Post saved offline. Sync is pending until an upload service is connected.' : 'Post saved in this browser.')
   } finally {
     postSaving.value = false
-    postPhase.value = 'idle'
   }
+}
+
+function togglePostOptions(postId) {
+  postMenuId.value = postMenuId.value === postId ? '' : postId
+}
+
+function editPost(post) {
+  postMenuId.value = ''
+  openPostDialog(post)
 }
 
 function toggleDictation() {
@@ -498,7 +797,7 @@ function toggleDictation() {
   }
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
   if (!SpeechRecognition) {
-    showMessage('Voice dictation is not supported by this browser.')
+    showMessage('Voice dictation is not supported by this browser.', 'warning')
     return
   }
   try {
@@ -519,7 +818,7 @@ function toggleDictation() {
     }
     activeRecognition.onerror = (event) => {
       dictating.value = false
-      if (event.error !== 'aborted') showMessage(event.error === 'not-allowed' ? 'Allow microphone access in your browser to dictate.' : `Voice dictation stopped: ${event.error || 'unknown error'}`)
+      if (event.error !== 'aborted') showMessage(event.error === 'not-allowed' ? 'Allow microphone access in your browser to dictate.' : `Voice dictation stopped: ${event.error || 'unknown error'}`, 'error')
     }
     activeRecognition.onend = () => { dictating.value = false }
     recognition.value = activeRecognition
@@ -527,7 +826,7 @@ function toggleDictation() {
     activeRecognition.start()
   } catch (error) {
     dictating.value = false
-    showMessage(error?.message || 'Could not start voice dictation.')
+    showMessage(error?.message || 'Could not start voice dictation.', 'error')
   }
 }
 
@@ -551,22 +850,222 @@ function togglePin(article) {
     return
   }
   if (pinned.length >= 3) {
-    showMessage('Unpin an article before pinning another. You can pin up to three.')
+    showMessage('Unpin an article before pinning another. You can pin up to three.', 'warning')
     return
   }
   updateArticle(article.id, { pinned: true })
 }
 
 function commitBody(event) {
-  if (currentArticle.value) updateArticle(currentArticle.value.id, { body: sanitizeRichTextHtml(event.currentTarget.innerHTML) })
+  if (!currentArticle.value) return
+  const body = sanitizeRichTextHtml(event.currentTarget.innerHTML)
+  if (body === lastEditorBody) return
+  bodyUndoStack.value.push(lastEditorBody)
+  if (bodyUndoStack.value.length > 100) bodyUndoStack.value.shift()
+  bodyRedoStack.value = []
+  lastEditorBody = body
+  updateArticle(currentArticle.value.id, { body })
+}
+
+function restoreEditorBody(body) {
+  if (!currentArticle.value || body === currentArticle.value.body) return
+  lastEditorBody = body
+  updateArticle(currentArticle.value.id, { body })
+  nextTick(() => {
+    if (!editorElement.value) return
+    editorElement.value.innerHTML = richTextToHtml(body)
+    editorElement.value.focus()
+  })
+}
+
+function undoEditorBody() {
+  if (!bodyUndoStack.value.length || !currentArticle.value) return
+  bodyRedoStack.value.push(currentArticle.value.body)
+  restoreEditorBody(bodyUndoStack.value.pop())
+}
+
+function redoEditorBody() {
+  if (!bodyRedoStack.value.length || !currentArticle.value) return
+  bodyUndoStack.value.push(currentArticle.value.body)
+  restoreEditorBody(bodyRedoStack.value.pop())
+}
+
+function saveEditorSelection() {
+  const selection = window.getSelection()
+  if (!editorElement.value || !selection?.rangeCount) return
+  const range = selection.getRangeAt(0)
+  if (editorElement.value.contains(range.commonAncestorContainer)) {
+    articleEditorSelection.value = range.cloneRange()
+  }
+}
+
+function restoreEditorSelection() {
+  const selection = window.getSelection()
+  const range = articleEditorSelection.value
+  if (!selection || !range || !editorElement.value) return false
+  editorElement.value.focus()
+  selection.removeAllRanges()
+  selection.addRange(range)
+  return true
+}
+
+function closeMentionPicker() {
+  mentionPickerOpen.value = false
+  mentionRange.value = null
+  mentionQuery.value = ''
+  mentionActiveIndex.value = 0
+  mentionPickerPosition.value = {}
+}
+
+function updateMentionPicker() {
+  if (mobileViewport.value || !editorElement.value) {
+    closeMentionPicker()
+    return
+  }
+
+  const selection = window.getSelection()
+  const range = selection?.rangeCount ? selection.getRangeAt(0) : null
+  if (!range || !range.collapsed || range.startContainer.nodeType !== Node.TEXT_NODE
+    || !editorElement.value.contains(range.startContainer)) {
+    closeMentionPicker()
+    return
+  }
+
+  const textBeforeCaret = range.startContainer.textContent.slice(0, range.startOffset)
+  const atIndex = textBeforeCaret.lastIndexOf('@')
+  if (atIndex < 0 || (atIndex > 0 && !/\s/u.test(textBeforeCaret[atIndex - 1]))) {
+    closeMentionPicker()
+    return
+  }
+
+  const query = textBeforeCaret.slice(atIndex + 1)
+  if (/\s|@/u.test(query)) {
+    closeMentionPicker()
+    return
+  }
+
+  mentionQuery.value = query
+  mentionStartOffset.value = atIndex
+  mentionRange.value = range.cloneRange()
+  mentionPickerOpen.value = true
+  mentionActiveIndex.value = 0
+  const caret = range.getBoundingClientRect()
+  const editorBounds = editorElement.value.getBoundingClientRect()
+  const left = Math.min(
+    Math.max(0, caret.left - editorBounds.left),
+    Math.max(0, editorBounds.width - 240),
+  )
+  mentionPickerPosition.value = {
+    left: `${left}px`,
+    top: `${Math.max(0, caret.bottom - editorBounds.top + 4)}px`,
+  }
+}
+
+function onArticleBodyInput(event) {
+  commitBody(event)
+  updateMentionPicker()
+}
+
+function onArticleBodyKeydown(event) {
+  if (!mentionPickerOpen.value || !mentionCandidates.value.length) return
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    const direction = event.key === 'ArrowDown' ? 1 : -1
+    mentionActiveIndex.value = (mentionActiveIndex.value + direction + mentionCandidates.value.length)
+      % mentionCandidates.value.length
+  } else if (event.key === 'Enter') {
+    event.preventDefault()
+    selectMention(mentionCandidates.value[mentionActiveIndex.value])
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    closeMentionPicker()
+  }
+}
+
+function selectMention(name) {
+  const range = mentionRange.value
+  if (!range || range.startContainer.nodeType !== Node.TEXT_NODE || !editorElement.value) return
+  range.setStart(range.startContainer, mentionStartOffset.value)
+  range.deleteContents()
+  const mention = document.createTextNode(`@${name} `)
+  range.insertNode(mention)
+  range.setStartAfter(mention)
+  range.collapse(true)
+  const selection = window.getSelection()
+  selection?.removeAllRanges()
+  selection?.addRange(range)
+  closeMentionPicker()
+  commitBody({ currentTarget: editorElement.value })
+}
+
+function applyBlockStyle(tagName) {
+  restoreEditorSelection()
+  applyFormat('formatBlock', tagName)
+  if (formatStyleMenuElement.value) formatStyleMenuElement.value.open = false
+}
+
+async function openArticleLinkEditor() {
+  if (linkEditorOpen.value) {
+    linkEditorOpen.value = false
+    return
+  }
+  linkText.value = articleEditorSelection.value?.toString().trim() || ''
+  linkUrl.value = ''
+  linkEditorOpen.value = true
+  await nextTick()
+  linkInput.value?.focus()
+}
+
+function confirmArticleLink() {
+  const url = linkUrl.value.trim()
+  if (!url) return
+  if (!isSafeRichTextUrl(url)) {
+    showMessage(t('Enter a valid HTTP, HTTPS, or email link.'), 'warning')
+    return
+  }
+
+  restoreEditorSelection()
+  if (linkText.value) {
+    document.execCommand('createLink', false, url)
+  } else {
+    const escapedUrl = escapeHtml(url)
+    document.execCommand('insertHTML', false, `<a href="${escapedUrl}">${escapedUrl}</a>`)
+  }
+  if (editorElement.value) commitBody({ currentTarget: editorElement.value })
+  linkEditorOpen.value = false
+  linkUrl.value = ''
+  linkText.value = ''
+}
+
+function openArticleImagePicker() {
+  saveEditorSelection()
+  articleImageInput.value?.click()
+}
+
+function handleArticleImage(event) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+  if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.type)
+    || file.size > 4 * 1024 * 1024) {
+    showMessage(t('Choose a PNG, JPEG, GIF, or WebP image up to 4 MB.'), 'warning')
+    return
+  }
+
+  const reader = new FileReader()
+  reader.onload = () => {
+    restoreEditorSelection()
+    document.execCommand('insertImage', false, String(reader.result))
+    if (editorElement.value) commitBody({ currentTarget: editorElement.value })
+  }
+  reader.onerror = () => showMessage(t('Could not read that image.'), 'error')
+  reader.readAsDataURL(file)
 }
 
 function applyFormat(command, value = null) {
   editorElement.value?.focus()
   document.execCommand(command, false, value)
-  if (editorElement.value && currentArticle.value) {
-    updateArticle(currentArticle.value.id, { body: sanitizeRichTextHtml(editorElement.value.innerHTML) })
-  }
+  if (editorElement.value && currentArticle.value) commitBody({ currentTarget: editorElement.value })
 }
 
 function saveHighlight() {
@@ -574,11 +1073,11 @@ function saveHighlight() {
   if (!text || !currentArticle.value) return
   const collection = highlightedCollection.value
   if (!collection) {
-    showMessage('Choose a Highlight Collection.')
+    showMessage('Choose a Highlight Collection.', 'warning')
     return
   }
   if ((collection.articleHighlights || []).some((item) => item.articleId === currentArticle.value.id && item.text === text)) {
-    showMessage('This text is already saved in that collection.')
+    showMessage('This text is already saved in that collection.', 'warning')
     return
   }
   const entry = createArticleHighlight({
@@ -598,22 +1097,31 @@ function saveHighlight() {
 
 function openHighlightManager() {
   highlightDraft.value = null
+  highlightPreview.value = null
   highlightManagerView.value = 'list'
+}
+
+function previewHighlightCollection(collection) {
+  highlightPreview.value = collection
+  highlightManagerView.value = 'preview'
 }
 
 function closeHighlightManager() {
   if (highlightPhotosLoading.value) return
   highlightDraft.value = null
+  highlightPreview.value = null
   highlightManagerView.value = 'closed'
 }
 
 function startHighlightCollection() {
+  highlightPreview.value = null
   const collection = createHighlightCollection()
   highlightDraft.value = { ...collection, title: '', articleHighlights: [] }
   highlightManagerView.value = 'editor'
 }
 
 function editHighlightCollection(collection) {
+  highlightPreview.value = null
   highlightDraft.value = {
     ...collection,
     items: collection.items.map((item) => ({ ...item })),
@@ -653,9 +1161,9 @@ async function handleHighlightPhotos(event) {
   const remainingSlots = 8 - highlightDraft.value.items.length
   const chosenFiles = validFiles.slice(0, remainingSlots)
   if (validFiles.length !== files.length) {
-    showMessage(t('Choose PNG, JPEG, GIF, or WebP images up to 4 MB each.'))
+    showMessage(t('Choose PNG, JPEG, GIF, or WebP images up to 4 MB each.'), 'warning')
   } else if (validFiles.length > remainingSlots) {
-    showMessage(t('A highlight collection can include up to 8 photos.'))
+    showMessage(t('A highlight collection can include up to 8 photos.'), 'warning')
   }
   if (!chosenFiles.length) return
 
@@ -669,7 +1177,7 @@ async function handleHighlightPhotos(event) {
       }
     }
   } catch (error) {
-    showMessage(t(error?.message || 'Could not read that image.'))
+    showMessage(t(error?.message || 'Could not read that image.'), 'error')
   } finally {
     highlightPhotosLoading.value = false
   }
@@ -688,11 +1196,11 @@ function saveHighlightCollection() {
   if (!draft) return
   const title = draft.title.trim()
   if (!title) {
-    showMessage(t('Add a title for this highlight.'))
+    showMessage(t('Add a title for this highlight.'), 'warning')
     return
   }
   if (!draft.items.length && !draft.articleHighlights.length) {
-    showMessage(t('Add at least one photo or saved quote.'))
+    showMessage(t('Add at least one photo or saved quote.'), 'warning')
     return
   }
 
@@ -721,7 +1229,7 @@ function resolveDialog() {
   }
   if (dialog.value.type === 'publish') {
     if (!articleCanPublish(target)) {
-      showMessage('A title and body are required to publish.')
+      showMessage('A title and body are required to publish.', 'warning')
       return
     }
     updateArticle(target.id, publishLocally())
@@ -733,7 +1241,7 @@ function resolveDialog() {
   if (dialog.value.type === 'schedule') {
     const selectedTime = new Date(scheduledAt.value)
     if (!articleCanPublish(target) || !Number.isFinite(selectedTime.getTime()) || selectedTime <= new Date()) {
-      showMessage('Choose a title, body, and a future date and time.')
+      showMessage('Choose a title, body, and a future date and time.', 'warning')
       return
     }
     updateArticle(target.id, scheduleLocally(selectedTime.toISOString()))
@@ -748,7 +1256,7 @@ async function copyArticle(article) {
     await navigator.clipboard.writeText(text)
     showMessage('Article text copied.')
   } catch {
-    showMessage('Could not copy the article. Select and copy the text instead.')
+    showMessage('Could not copy the article. Select and copy the text instead.', 'error')
   }
 }
 
@@ -776,7 +1284,7 @@ function printArticle(article) {
 
 function speakSample() {
   if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') {
-    showMessage('Text-to-speech is not supported by this browser.')
+    showMessage('Text-to-speech is not supported by this browser.', 'warning')
     return
   }
   window.speechSynthesis.cancel()
@@ -790,6 +1298,9 @@ function articleDate(article) {
 }
 
 watch(() => currentArticle.value?.id, async () => {
+  bodyUndoStack.value = []
+  bodyRedoStack.value = []
+  lastEditorBody = currentArticle.value?.body || ''
   await nextTick()
   if (editorElement.value) editorElement.value.innerHTML = richTextToHtml(currentArticle.value?.body || '')
 }, { immediate: true })
@@ -801,12 +1312,17 @@ watch(() => workspace.value.profile, (value) => {
 onMounted(() => {
   if (!selectedCollectionId.value && highlights.value.length) selectedCollectionId.value = highlights.value[0].id
   mobileViewportQuery.addEventListener('change', updateMobileViewport)
+  updateVisualKeyboardInset()
+  window.visualViewport?.addEventListener('resize', updateVisualKeyboardInset)
+  window.visualViewport?.addEventListener('scroll', updateVisualKeyboardInset)
 })
 
 onBeforeUnmount(() => {
   window.clearTimeout(messageTimer.value)
   recognition.value?.stop()
   mobileViewportQuery.removeEventListener('change', updateMobileViewport)
+  window.visualViewport?.removeEventListener('resize', updateVisualKeyboardInset)
+  window.visualViewport?.removeEventListener('scroll', updateVisualKeyboardInset)
   document.documentElement.classList.remove('writing-focus-mode')
 })
 </script>
@@ -840,7 +1356,7 @@ onBeforeUnmount(() => {
           class="composer-open-button"
           type="button"
           :aria-label="t('Write a post')"
-          @click="openPostDialog"
+          @click="openPostDialog()"
         >
           {{ composerPlaceholder }}
         </button>
@@ -849,7 +1365,7 @@ onBeforeUnmount(() => {
         <button
           class="text-button"
           type="button"
-          @click="openPostDialog"
+          @click="openPostDialog()"
         >
           <ImagePlus :size="17" /> {{ t('Photo') }}
         </button>
@@ -903,6 +1419,32 @@ onBeforeUnmount(() => {
           >
             <Copy :size="17" />
           </button>
+          <button
+            class="icon-button post-options-button"
+            type="button"
+            :aria-label="t('More post options')"
+            :aria-expanded="postMenuId === post.id"
+            @click="togglePostOptions(post.id)"
+          >
+            <MoreVertical :size="18" />
+          </button>
+        </div>
+        <div
+          v-if="postMenuId === post.id"
+          class="post-options-menu"
+          role="group"
+          :aria-label="t('Post options')"
+        >
+          <button
+            type="button"
+            @click="editPost(post)"
+          >
+            <Pencil
+              :size="16"
+              aria-hidden="true"
+            />
+            {{ t('Edit post') }}
+          </button>
         </div>
         <p
           v-if="post.text"
@@ -925,6 +1467,7 @@ onBeforeUnmount(() => {
       :articles="workspace.articles"
       :language="language"
       @open-manager="openHighlightManager"
+      @preview-collection="previewHighlightCollection"
       @edit-collection="editHighlightCollection"
       @open-article="openArticle"
     />
@@ -1043,6 +1586,7 @@ onBeforeUnmount(() => {
       :articles="workspace.articles"
       :language="language"
       @open-manager="openHighlightManager"
+      @preview-collection="previewHighlightCollection"
       @edit-collection="editHighlightCollection"
       @open-article="openArticle"
     />
@@ -1106,6 +1650,22 @@ onBeforeUnmount(() => {
       </div>
       <details class="additional-settings">
         <summary>Additional Settings</summary>
+        <label class="setting-row">
+          <span>
+            <strong>{{ t('Display zoom') }}</strong>
+            <small>{{ t('Scale the whole app for visibility.') }}</small>
+          </span>
+          <select
+            v-model="accessibility.displayZoom"
+            :aria-label="t('Display zoom')"
+          >
+            <option
+              v-for="zoom in displayZoomOptions"
+              :key="zoom.value"
+              :value="zoom.value"
+            >{{ t(zoom.label) }}</option>
+          </select>
+        </label>
         <label class="setting-row"><span><strong>{{ t('Font family') }}</strong><small>{{ t('Choose the app font.') }}</small></span><select
           v-model="accessibility.fontFamily"
           :aria-label="t('Font family')"
@@ -1130,6 +1690,30 @@ onBeforeUnmount(() => {
           v-model="accessibility.outlineText"
           type="checkbox"
         > Outline text for contrast</label>
+        <div class="setting-subsection-heading">
+          <strong>{{ t('Colour and motion') }}</strong>
+          <small>{{ t('Adjust colour, blur, and movement in this app.') }}</small>
+        </div>
+        <label class="setting-checkbox"><input
+          v-model="accessibility.highContrast"
+          type="checkbox"
+        > {{ t('Make backgrounds and panels easier to see') }}</label>
+        <label class="setting-row"><span><strong>{{ t('Colour filter') }}</strong><small>{{ t('Applies a colour filter to this website only.') }}</small></span><select
+          v-model="accessibility.colorFilter"
+          :aria-label="t('Colour filter')"
+        ><option value="none">{{ t('Use original colours') }}</option><option value="invert">{{ t('Colour inversion') }}</option><option value="grayscale">{{ t('Grayscale') }}</option><option value="low-saturation">{{ t('Reduced saturation') }}</option></select></label>
+        <label class="setting-checkbox"><input
+          v-model="accessibility.reduceBlur"
+          type="checkbox"
+        > {{ t('Reduce blur effects') }}</label>
+        <label class="setting-checkbox"><input
+          v-model="accessibility.removeAnimations"
+          type="checkbox"
+        > {{ t('Remove animations') }}</label>
+        <label class="setting-checkbox"><input
+          v-model="accessibility.reduceMotion"
+          type="checkbox"
+        > {{ t('Reduce movement on the screen') }}</label>
         <div class="setting-row">
           <span><strong>Text-to-speech</strong><small>Use a voice available in this browser.</small></span><button
             class="button button-secondary"
@@ -1200,7 +1784,8 @@ onBeforeUnmount(() => {
   <div
     v-else-if="page === 'editor'"
     class="page-wrap editor-page"
-    :class="{ 'is-focused': focusMode }"
+    :class="{ 'is-focused': focusMode, 'is-one-handed': mobileViewport && oneHandMode, 'is-one-handed-left': oneHandSide === 'left' }"
+    :style="oneHandStyle"
   >
     <div class="page-heading page-heading-row">
       <div class="editor-heading-copy">
@@ -1209,6 +1794,38 @@ onBeforeUnmount(() => {
         <p>{{ t('Write and edit your article. Your draft is saved in this browser.') }}</p>
       </div>
       <div class="editor-heading-actions">
+        <button
+          v-if="mobileViewport"
+          class="button button-secondary one-hand-toggle"
+          type="button"
+          :aria-pressed="oneHandMode"
+          @click="oneHandMode = !oneHandMode"
+        >
+          {{ t(oneHandMode ? 'One-hand mode on' : 'One-hand typing') }}
+        </button>
+        <div
+          v-if="mobileViewport && oneHandMode"
+          class="one-hand-side-controls"
+          role="group"
+          :aria-label="t('Toolbar side')"
+        >
+          <button
+            type="button"
+            :class="{ selected: oneHandSide === 'left' }"
+            :aria-pressed="oneHandSide === 'left'"
+            @click="oneHandSide = 'left'"
+          >
+            {{ t('Left') }}
+          </button>
+          <button
+            type="button"
+            :class="{ selected: oneHandSide === 'right' }"
+            :aria-pressed="oneHandSide === 'right'"
+            @click="oneHandSide = 'right'"
+          >
+            {{ t('Right') }}
+          </button>
+        </div>
         <button
           class="button button-secondary editor-manage-button"
           type="button"
@@ -1242,6 +1859,64 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <template v-if="currentArticle">
+      <section class="writing-intention-prompt">
+        <div class="editor-info-heading">
+          <strong>{{ t('Write with good intent') }}</strong>
+          <button
+            class="editor-info-button"
+            type="button"
+            :aria-label="t(writingIntentOpen ? 'Hide writing guidance' : 'Show writing guidance')"
+            :aria-expanded="writingIntentOpen"
+            aria-controls="writing-intention-content"
+            :title="t(writingIntentOpen ? 'Hide writing guidance' : 'Show writing guidance')"
+            @click="writingIntentOpen = !writingIntentOpen"
+          >
+            <span aria-hidden="true">i</span>
+          </button>
+        </div>
+        <div
+          v-if="writingIntentOpen"
+          id="writing-intention-content"
+          class="editor-info-content"
+        >
+          <strong>{{ t('Choose to do good') }}</strong>
+          <p>{{ t('Before you begin, consider how this writing could help someone.') }}</p>
+        </div>
+      </section>
+      <section class="editor-review-checklist">
+        <div class="editor-info-heading">
+          <strong>{{ t('Review before publishing') }} · {{ completedReviewCount }}/{{ reviewItems.length }}</strong>
+          <button
+            class="editor-info-button"
+            type="button"
+            :aria-label="t(reviewChecklistOpen ? 'Hide review checklist' : 'Show review checklist')"
+            :aria-expanded="reviewChecklistOpen"
+            aria-controls="review-checklist-content"
+            :title="t(reviewChecklistOpen ? 'Hide review checklist' : 'Show review checklist')"
+            @click="reviewChecklistOpen = !reviewChecklistOpen"
+          >
+            <span aria-hidden="true">i</span>
+          </button>
+        </div>
+        <div
+          v-if="reviewChecklistOpen"
+          id="review-checklist-content"
+          class="editor-info-content"
+        >
+          <p>{{ t('A quick quality check before you publish locally.') }}</p>
+          <label
+            v-for="item in reviewItems"
+            :key="item.key"
+          >
+            <input
+              type="checkbox"
+              :checked="Boolean(reviewChecksByArticle[currentArticle.id]?.[item.key])"
+              @change="setReviewCheck(item.key, $event.target.checked)"
+            >
+            <span>{{ t(item.label) }}</span>
+          </label>
+        </div>
+      </section>
       <section class="surface-card editor-card">
         <div class="editor-status">
           <span class="local-badge">{{ t(currentArticle.status) }}</span><span>{{ wordCount }} {{ t('words') }} · {{ t('Updated:') }} {{ articleDate(currentArticle) }}</span>
@@ -1254,14 +1929,68 @@ onBeforeUnmount(() => {
           id="article-title"
           class="article-title-input"
           :value="currentArticle.title"
-          :placeholder="t('Write an article title...')"
+          :placeholder="t(mobileViewport ? 'Write an article title...' : 'Title')"
           maxlength="200"
           @input="updateArticle(currentArticle.id, { title: $event.target.value })"
         >
         <div
           class="format-toolbar"
+          role="toolbar"
           :aria-label="t('Text formatting options')"
         >
+          <details
+            ref="formatStyleMenuElement"
+            class="format-style-menu desktop-format-control"
+          >
+            <summary
+              :aria-label="t('Text style')"
+              @mousedown.prevent="saveEditorSelection"
+            >
+              {{ t('Style') }}
+              <ChevronDown
+                :size="14"
+                aria-hidden="true"
+              />
+            </summary>
+            <div class="format-style-menu-panel">
+              <button
+                type="button"
+                @click="applyBlockStyle('p')"
+              >
+                {{ t('Normal') }}
+              </button>
+              <button
+                type="button"
+                @click="applyBlockStyle('h2')"
+              >
+                {{ t('Heading') }}
+              </button>
+              <button
+                type="button"
+                @click="applyBlockStyle('h3')"
+              >
+                {{ t('Subheading') }}
+              </button>
+            </div>
+          </details>
+          <button
+            type="button"
+            :aria-label="t('Undo')"
+            :title="t('Undo')"
+            :disabled="!bodyUndoStack.length"
+            @click="undoEditorBody"
+          >
+            <Undo2 :size="17" />
+          </button>
+          <button
+            type="button"
+            :aria-label="t('Redo')"
+            :title="t('Redo')"
+            :disabled="!bodyRedoStack.length"
+            @click="redoEditorBody"
+          >
+            <Redo2 :size="17" />
+          </button>
           <button
             type="button"
             aria-label="Bold"
@@ -1297,16 +2026,142 @@ onBeforeUnmount(() => {
           >
             Quote
           </button>
+          <button
+            class="desktop-format-control"
+            type="button"
+            :aria-label="t('Code block')"
+            :title="t('Code block')"
+            @mousedown.prevent="saveEditorSelection"
+            @click="applyFormat('formatBlock', 'pre')"
+          >
+            <Braces
+              :size="17"
+              aria-hidden="true"
+            />
+          </button>
+          <button
+            class="desktop-format-control"
+            type="button"
+            :aria-label="t('Horizontal line')"
+            :title="t('Horizontal line')"
+            @mousedown.prevent="saveEditorSelection"
+            @click="applyFormat('insertHorizontalRule')"
+          >
+            <Minus
+              :size="17"
+              aria-hidden="true"
+            />
+          </button>
+          <button
+            class="desktop-format-control"
+            type="button"
+            :aria-label="t('Insert link')"
+            :title="t('Insert link')"
+            @mousedown.prevent="saveEditorSelection"
+            @click="openArticleLinkEditor"
+          >
+            <Link
+              :size="17"
+              aria-hidden="true"
+            />
+          </button>
+          <button
+            class="desktop-format-control"
+            type="button"
+            :aria-label="t('Insert image')"
+            :title="t('Insert image')"
+            @mousedown.prevent="saveEditorSelection"
+            @click="openArticleImagePicker"
+          >
+            <ImagePlus
+              :size="17"
+              aria-hidden="true"
+            />
+          </button>
+          <form
+            v-if="linkEditorOpen"
+            class="article-link-editor"
+            :aria-label="t('Insert link')"
+            @submit.prevent="confirmArticleLink"
+          >
+            <label for="article-link-url">{{ t('Enter a link URL') }}</label>
+            <input
+              id="article-link-url"
+              ref="linkInput"
+              v-model="linkUrl"
+              type="text"
+              inputmode="url"
+              autocomplete="url"
+              placeholder="https://example.com"
+              required
+              @keydown.esc="linkEditorOpen = false"
+            >
+            <div class="article-link-editor-actions">
+              <button
+                type="button"
+                @click="linkEditorOpen = false"
+              >
+                {{ t('Cancel') }}
+              </button>
+              <button
+                class="button-primary"
+                type="submit"
+              >
+                {{ t('Insert') }}
+              </button>
+            </div>
+          </form>
         </div>
-        <div
-          ref="editorElement"
-          class="article-body-editor"
-          contenteditable="true"
-          role="textbox"
-          :aria-label="t('Article body')"
-          aria-multiline="true"
-          :data-placeholder="t('Start writing your article here...')"
-          @input="commitBody"
+        <div class="article-body-editing-area">
+          <div
+            id="article-body-editor"
+            ref="editorElement"
+            class="article-body-editor"
+            contenteditable="true"
+            role="textbox"
+            :aria-label="t('Article body')"
+            :aria-autocomplete="mobileViewport ? null : 'list'"
+            :aria-expanded="!mobileViewport && mentionPickerOpen"
+            :aria-controls="mentionPickerOpen ? 'article-mention-options' : null"
+            :aria-activedescendant="mentionPickerOpen ? `article-mention-option-${mentionActiveIndex}` : null"
+            aria-multiline="true"
+            :data-placeholder="t(mobileViewport ? 'Start writing your article here...' : 'Write here. You can also include @mentions.')"
+            @input="onArticleBodyInput"
+            @keydown="onArticleBodyKeydown"
+          />
+          <div
+            v-if="mentionPickerOpen && mentionCandidates.length"
+            id="article-mention-options"
+            class="article-mention-picker"
+            role="listbox"
+            :aria-label="t('Mention suggestions')"
+            :style="mentionPickerPosition"
+          >
+            <button
+              v-for="(candidate, index) in mentionCandidates"
+              :id="`article-mention-option-${index}`"
+              :key="candidate"
+              type="button"
+              role="option"
+              :aria-selected="index === mentionActiveIndex"
+              @mousedown.prevent
+              @click="selectMention(candidate)"
+            >
+              @{{ candidate }}
+            </button>
+          </div>
+          <input
+            ref="articleImageInput"
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            hidden
+            @change="handleArticleImage"
+          >
+        </div>
+        <ReadAloudControls
+          :text="readAloudText"
+          :language="language"
+          :labels="readAloudLabels"
         />
         <div class="editor-actions">
           <div class="editor-action-group editor-action-secondary">
@@ -1643,8 +2498,8 @@ onBeforeUnmount(() => {
     class="page-wrap narrow-page external-ai-page"
   >
     <div class="page-heading">
-      <span class="eyebrow">{{ t('External tools') }}</span>
-      <h1>{{ t('External AI tools') }}</h1>
+      <span class="eyebrow">{{ t('One prompt, three AI apps') }}</span>
+      <h1>{{ t('Multi-AI Search') }}</h1>
     </div>
     <section
       class="surface-card external-ai-prompt-card"
@@ -1652,7 +2507,7 @@ onBeforeUnmount(() => {
     >
       <div class="external-ai-prompt-heading">
         <h2 id="external-ai-prompt-heading">
-          {{ t('Prompt canvas') }}
+          {{ t('Your prompt') }}
         </h2>
         <span
           class="external-ai-saved-state"
@@ -1662,6 +2517,9 @@ onBeforeUnmount(() => {
           {{ externalAiPromptStorageError ? t('Could not save') : t('Saved in this browser') }}
         </span>
       </div>
+      <p class="external-ai-intro">
+        {{ t('Send a prompt and optional image to Gemini, ChatGPT and Meta AI. With the browser helper enabled, the image is handed off automatically; otherwise the prompt is copied and you can attach the image manually.') }}
+      </p>
       <label
         class="visually-hidden"
         for="external-ai-prompt"
@@ -1676,6 +2534,53 @@ onBeforeUnmount(() => {
         rows="4"
         @keydown="handleExternalAiPromptKeydown"
       />
+      <div class="external-ai-image-actions">
+        <label class="button button-secondary external-ai-image-label">
+          <ImagePlus :size="16" />
+          {{ t('Attach image') }}
+          <input
+            type="file"
+            accept="image/*"
+            @change="handleExternalAiImage"
+          >
+        </label>
+        <span class="external-ai-image-note">{{ t('The image stays on this device until you submit the handoff.') }}</span>
+      </div>
+      <div
+        v-if="externalAiImage"
+        class="external-ai-image-preview"
+      >
+        <img
+          :src="externalAiImage.dataUrl"
+          alt=""
+        >
+        <span>{{ externalAiImage.name }}</span>
+        <button
+          class="icon-button"
+          type="button"
+          :aria-label="t('Remove image')"
+          @click="externalAiImage = null"
+        >
+          <X :size="16" />
+        </button>
+      </div>
+      <label
+        v-if="externalAiImage"
+        class="external-ai-image-helper-option"
+      >
+        <input
+          v-model="externalAiImageHelperEnabled"
+          type="checkbox"
+        >
+        {{ t('I have the browser helper installed; include the image in the handoff.') }}
+      </label>
+      <p
+        v-if="externalAiImageError"
+        class="external-ai-image-error"
+        role="alert"
+      >
+        {{ t(externalAiImageError) }}
+      </p>
       <div class="external-ai-prompt-footer">
         <span class="external-ai-prompt-hint">{{ t('Enter opens AI tools and copies your prompt. Shift+Enter adds a line.') }}</span>
         <span class="external-ai-character-count">{{ externalAiPrompt.length.toLocaleString() }}</span>
@@ -1703,7 +2608,7 @@ onBeforeUnmount(() => {
           class="button button-primary external-ai-search-button ai-hover-button"
           type="button"
           :disabled="externalAiPromptSearching || !externalAiPrompt.trim()"
-          :aria-label="t(externalAiPromptSearching ? (mobileViewport ? 'Opening AI...' : 'Opening 3 AIs...') : (mobileViewport ? 'Choose an AI' : 'Open in all 3 AIs'))"
+          :aria-label="t(externalAiPromptSearching ? (mobileViewport ? 'Opening AI...' : 'Opening 3 AIs...') : (mobileViewport ? 'Choose an AI' : 'Send to all 3 AIs'))"
           :aria-busy="externalAiPromptSearching"
           @click="openPromptInAllAiTools"
         >
@@ -1713,7 +2618,7 @@ onBeforeUnmount(() => {
           </template>
           <template v-else>
             <Search :size="16" />
-            {{ t(mobileViewport ? 'Choose an AI' : 'Open in all 3 AIs') }}
+            {{ t(mobileViewport ? 'Choose an AI' : 'Send to all 3 AIs') }}
           </template>
         </button>
       </div>
@@ -1786,7 +2691,7 @@ onBeforeUnmount(() => {
     >
       <div class="post-modal-heading">
         <h2 id="post-dialog-title">
-          {{ t('Create post') }}
+          {{ t(editingPost ? 'Edit post' : 'Create post') }}
         </h2>
         <button
           class="icon-button"
@@ -1807,12 +2712,13 @@ onBeforeUnmount(() => {
       </div>
       <textarea
         ref="postTextArea"
-        v-model="postText"
+        :value="activePostText"
         class="post-modal-textarea"
         rows="5"
         :placeholder="composerPlaceholder"
         :aria-label="t('Write your post')"
         :disabled="postSaving"
+        @input="updateActivePostText"
       />
       <p
         v-if="postDraftStorageError"
@@ -1826,22 +2732,22 @@ onBeforeUnmount(() => {
         class="post-local-note"
         aria-live="polite"
       >
-        {{ t('Your post draft is saved as you type.') }}
+        {{ t(editingPost ? 'Post changes will be saved when you choose Save changes.' : 'Your post draft is saved as you type.') }}
       </p>
       <div
-        v-if="postImage"
+        v-if="activePostImage"
         class="selected-image post-modal-image"
       >
         <img
-          :src="postImage.src"
-          :alt="postImage.name || t('Post image')"
+          :src="activePostImage.src"
+          :alt="activePostImage.name || t('Post image')"
         >
         <button
           class="icon-button"
           type="button"
           :aria-label="t('Remove image')"
           :disabled="postSaving"
-          @click="postImage = null"
+          @click="editingPost ? postEditImage = null : postImage = null"
         >
           <X :size="16" />
         </button>
@@ -1853,7 +2759,7 @@ onBeforeUnmount(() => {
         aria-live="polite"
       >
         <LoadingDots />
-        <span>{{ t(postPhase === 'loading' ? 'Loading post...' : 'Saving post...') }}</span>
+        <span>{{ t('Saving post...') }}</span>
       </div>
       <div class="post-add-toolbar">
         <strong>{{ t('Add to your post') }}</strong>
@@ -1912,7 +2818,7 @@ onBeforeUnmount(() => {
         :disabled="postSaving || (!postText.trim() && !postImage)"
         @click="submitPost"
       >
-        {{ t('Post') }}
+        {{ t(editingPost ? 'Save changes' : 'Post') }}
       </button>
       <p class="post-local-note">
         {{ t('This creates a local post in this browser only.') }}
@@ -1962,34 +2868,45 @@ onBeforeUnmount(() => {
         v-if="highlights.length"
         class="highlight-manager-list"
       >
-        <button
+        <div
           v-for="collection in highlights"
           :key="collection.id"
           class="highlight-manager-item"
-          type="button"
-          @click="editHighlightCollection(collection)"
         >
-          <img
-            v-if="collection.items[0]?.src"
-            :src="collection.items[0].src"
-            :alt="collection.items[0].name || t('Highlight image')"
+          <button
+            class="highlight-manager-item-preview"
+            type="button"
+            @click="previewHighlightCollection(collection)"
           >
-          <span
-            v-else
-            class="highlight-manager-placeholder"
-            aria-hidden="true"
+            <img
+              v-if="collection.items[0]?.src"
+              :src="collection.items[0].src"
+              :alt="collection.items[0].name || t('Highlight image')"
+            >
+            <span
+              v-else
+              class="highlight-manager-placeholder"
+              aria-hidden="true"
+            >
+              <ImagePlus :size="20" />
+            </span>
+            <span class="highlight-manager-item-copy">
+              <strong>{{ collection.title }}</strong>
+              <small>{{ collection.items.length }} {{ t('Photos') }} · {{ (collection.articleHighlights || []).length }} {{ t('Saved quotes') }}</small>
+            </span>
+            <ChevronRight
+              :size="18"
+              aria-hidden="true"
+            />
+          </button>
+          <button
+            class="button button-secondary highlight-manager-edit"
+            type="button"
+            @click="editHighlightCollection(collection)"
           >
-            <ImagePlus :size="20" />
-          </span>
-          <span class="highlight-manager-item-copy">
-            <strong>{{ collection.title }}</strong>
-            <small>{{ collection.items.length }} {{ t('Photos') }} · {{ (collection.articleHighlights || []).length }} {{ t('Saved quotes') }}</small>
-          </span>
-          <ChevronRight
-            :size="18"
-            aria-hidden="true"
-          />
-        </button>
+            {{ t('Edit') }}
+          </button>
+        </div>
       </div>
       <p
         v-else
@@ -1997,6 +2914,77 @@ onBeforeUnmount(() => {
       >
         {{ t('No highlights yet') }}
       </p>
+    </section>
+  </div>
+
+  <div
+    v-if="highlightManagerView === 'preview' && highlightPreview"
+    class="dialog-backdrop"
+    @click.self="closeHighlightManager"
+  >
+    <section
+      class="app-dialog surface-card highlight-preview-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="highlight-preview-title"
+    >
+      <div class="dialog-title-row">
+        <h2 id="highlight-preview-title">
+          {{ highlightPreview.title }}
+        </h2>
+        <button
+          class="icon-button"
+          type="button"
+          :aria-label="t('Close dialog')"
+          @click="closeHighlightManager"
+        >
+          <X :size="18" />
+        </button>
+      </div>
+      <p class="highlight-preview-hint">
+        {{ t('Preview') }}
+      </p>
+      <div
+        v-if="highlightPreview.items.length"
+        class="highlight-preview-gallery"
+      >
+        <figure
+          v-for="image in highlightPreview.items"
+          :key="image.id"
+          class="highlight-preview-image"
+        >
+          <img
+            :src="image.src"
+            :alt="image.name || t('Highlight image')"
+          >
+          <figcaption v-if="image.name">
+            {{ image.name }}
+          </figcaption>
+        </figure>
+      </div>
+      <blockquote
+        v-for="quote in highlightPreview.articleHighlights || []"
+        :key="quote.id"
+        class="highlight-preview-quote"
+      >
+        <p>{{ quote.text }}</p><cite>{{ quote.articleTitle }}</cite>
+      </blockquote>
+      <div class="dialog-actions">
+        <button
+          class="button button-secondary"
+          type="button"
+          @click="openHighlightManager"
+        >
+          {{ t('Back') }}
+        </button>
+        <button
+          class="button button-primary"
+          type="button"
+          @click="editHighlightCollection(highlightPreview)"
+        >
+          {{ t('Edit') }}
+        </button>
+      </div>
     </section>
   </div>
 
@@ -2246,6 +3234,7 @@ onBeforeUnmount(() => {
   <div
     v-if="message"
     class="inline-toast"
+    :class="`is-${messageTone}`"
     role="status"
   >
     {{ message }}

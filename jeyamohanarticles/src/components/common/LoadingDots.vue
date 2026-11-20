@@ -1,11 +1,10 @@
 <template>
   <span
-    class="loading-dots"
+    class="loading-dots loading-comic-dots"
     aria-hidden="true"
   >
-    <span
-      v-for="dot in 4"
-      :key="dot"
-    />
+    <span class="loading-comic-dot" />
+    <span class="loading-comic-dot" />
+    <span class="loading-comic-dot" />
   </span>
 </template>

@@ -42,7 +42,7 @@ test('selected post ZIPs use date folders and can be restored', async () => {
     }])
 
     assert.equal(downloads.length, 1)
-    assert.match(downloads[0].filename, /^omaara-posts_.*_part-001\.zip$/)
+    assert.match(downloads[0].filename, /^jeyamohan-posts_.*_part-001\.zip$/)
     const zip = await JSZip.loadAsync(downloads[0].blob)
     assert.ok(zip.file('posts/2026/03/04/20260304T050607Z-post-123.json'))
 
@@ -68,5 +68,23 @@ test('archive import rejects unrelated ZIP formats', async () => {
   const zip = new JSZip()
   zip.file('manifest.json', JSON.stringify({ format: 'unrelated', version: 1 }))
   const blob = await zip.generateAsync({ type: 'blob' })
-  await assert.rejects(readBackupArchive(blob), /not a supported Omaara backup/)
+  await assert.rejects(readBackupArchive(blob), /not a supported Jeyamohan backup/)
+})
+
+test('archive import accepts legacy post format names', async () => {
+  const zip = new JSZip()
+  zip.file('manifest.json', JSON.stringify({ format: 'omaara-posts-export', version: 1 }))
+  zip.file('posts/2026/03/04/post-123.json', JSON.stringify({ id: 'post-123', text: 'Legacy post' }))
+  const blob = await zip.generateAsync({ type: 'blob' })
+  const restored = await readBackupArchive(blob)
+  assert.equal(restored.posts.length, 1)
+  assert.equal(restored.posts[0].id, 'post-123')
+})
+
+test('archive import requires app state for full backups', async () => {
+  const zip = new JSZip()
+  zip.file('manifest.json', JSON.stringify({ format: 'jeyamohan-local-backup', version: 1 }))
+  zip.file('articles/2026/03/04/article-123.json', JSON.stringify({ id: 'article-123', title: 'Test', body: 'Body' }))
+  const blob = await zip.generateAsync({ type: 'blob' })
+  await assert.rejects(readBackupArchive(blob), /missing its app settings file/)
 })
