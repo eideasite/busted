@@ -96,7 +96,7 @@ function openHighlight(articleId) {
       type="button"
       @click="emit('open-manager')"
     >
-      {{ t('Edit highlights') }}
+      {{ t(collections.length ? 'Edit highlights' : 'Create your first highlight') }}
     </button>
   </section>
 </template>

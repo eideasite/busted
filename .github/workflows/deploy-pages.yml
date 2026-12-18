@@ -41,7 +41,7 @@ jobs:
         run: npm run lint
         working-directory: jeyamohanarticles
       - name: Build for GitHub Pages
-        run: npm run build -- --base=/onetwo/
+        run: npm run build -- --base=/brake/
         working-directory: jeyamohanarticles
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4

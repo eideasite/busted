@@ -18,8 +18,29 @@ import { createArticle } from '../utils/article.js'
 import { notifyAppError } from '../services/errorNotifications.js'
 
 const THEME_STORAGE_KEY = 'jeyamohan-articles-theme-v1'
+const ACCENT_COLOR_STORAGE_KEY = 'jeyamohan-articles-accent-color-v1'
 const LANGUAGE_STORAGE_KEY = 'jeyamohan-articles-language-v1'
+const BACKGROUND_MUSIC_VOLUME_STORAGE_KEY = 'jeyamohan-articles-background-music-volume-v1'
 const SESSION_KEY = 'jeyamohan-articles-local-session-v1'
+const CUSTOM_ACCENT_COLOR_PATTERN = /^#[\da-f]{6}$/i
+export const PROFILE_COLOR_OPTIONS = [
+  { value: 'blue', label: 'Blue', light: '#1559c4', dark: '#8bb7ff' },
+  { value: 'slate', label: 'Slate', light: '#53657d', dark: '#b2c5dd' },
+  { value: 'periwinkle', label: 'Periwinkle', light: '#3d62a5', dark: '#9ebcff' },
+  { value: 'navy', label: 'Navy', light: '#3a4967', dark: '#b4c1df' },
+  { value: 'teal', label: 'Teal', light: '#216a70', dark: '#8edbe0' },
+  { value: 'mint', label: 'Mint', light: '#006f68', dark: '#82e8d8' },
+  { value: 'green', label: 'Green', light: '#18734c', dark: '#72d49a' },
+  { value: 'sage', label: 'Sage', light: '#566e52', dark: '#b4d7ab' },
+  { value: 'yellow', label: 'Yellow', light: '#756000', dark: '#ffe276' },
+  { value: 'orange', label: 'Orange', light: '#8d4a19', dark: '#ffb07a' },
+  { value: 'sand', label: 'Sand', light: '#835944', dark: '#dcbba8' },
+  { value: 'coral', label: 'Coral', light: '#9f3f53', dark: '#f3a5b2' },
+  { value: 'rose', label: 'Rose', light: '#87465e', dark: '#f3abc4' },
+  { value: 'pink', label: 'Pink', light: '#8e3c83', dark: '#edabe3' },
+  { value: 'violet', label: 'Violet', light: '#594a91', dark: '#c8b1ff' },
+  { value: 'lime', label: 'Lime', light: '#596c00', dark: '#c6e456' },
+]
 const isSafeLocalImage = (source) => typeof source === 'string'
   && /^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(source)
 
@@ -30,6 +51,18 @@ function isValidImportedPost(post) {
       isSafeLocalImage(post.image.src) && typeof post.image.name === 'string'
     ))
     && typeof post.createdAt === 'string' && Number.isFinite(Date.parse(post.createdAt))
+}
+
+function readAccentColor() {
+  try {
+    const value = localStorage.getItem(ACCENT_COLOR_STORAGE_KEY)
+    return PROFILE_COLOR_OPTIONS.some((option) => option.value === value)
+      || CUSTOM_ACCENT_COLOR_PATTERN.test(value || '')
+      ? value
+      : 'blue'
+  } catch {
+    return 'blue'
+  }
 }
 
 function isValidImportedHighlight(collection) {
@@ -56,6 +89,18 @@ function readPreference(key, allowed, fallback) {
   }
 }
 
+function readBackgroundMusicVolume() {
+  try {
+    const storedVolume = localStorage.getItem(BACKGROUND_MUSIC_VOLUME_STORAGE_KEY)
+    const volume = Number(storedVolume)
+    return storedVolume !== null && Number.isInteger(volume) && volume >= 0 && volume <= 100
+      ? volume
+      : 30
+  } catch {
+    return 30
+  }
+}
+
 function loadSessionStatus() {
   try {
     const status = sessionStorage.getItem(SESSION_KEY)
@@ -72,7 +117,9 @@ const bookmarkedIds = ref(loadBookmarkedArticleIds())
 const shortcutIds = ref(loadHomeShortcutArticleIds())
 const saveStatus = ref('saving')
 const theme = ref(readPreference(THEME_STORAGE_KEY, ['light', 'dark'], 'light'))
+const accentColor = ref(readAccentColor())
 const language = ref(readPreference(LANGUAGE_STORAGE_KEY, ['en', 'ta'], 'en'))
+const backgroundMusicVolume = ref(readBackgroundMusicVolume())
 const sessionStatus = ref(loadSessionStatus())
 const recoveryState = getWorkspaceRecoveryState()
 let workspaceSaveErrorNotified = false
@@ -108,12 +155,31 @@ watch(theme, (value) => {
   }
 }, { immediate: true })
 
+watch(accentColor, (value) => {
+  const option = PROFILE_COLOR_OPTIONS.find((item) => item.value === value)
+  document.documentElement.style.setProperty('--app-accent-color-light', option?.light || value)
+  document.documentElement.style.setProperty('--app-accent-color-dark', option?.dark || value)
+  try {
+    localStorage.setItem(ACCENT_COLOR_STORAGE_KEY, value)
+  } catch {
+    notifyAppError('The profile color could not be saved in this browser.')
+  }
+}, { immediate: true })
+
 watch(language, (value) => {
   document.documentElement.lang = value
   try {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, value)
   } catch {
     notifyAppError('The language preference could not be saved in this browser.')
+  }
+}, { immediate: true })
+
+watch(backgroundMusicVolume, (value) => {
+  try {
+    localStorage.setItem(BACKGROUND_MUSIC_VOLUME_STORAGE_KEY, String(value))
+  } catch {
+    notifyAppError('The background music volume could not be saved in this browser.')
   }
 }, { immediate: true })
 
@@ -334,6 +400,9 @@ export function useWorkspace() {
     shortcutIds,
     saveStatus,
     theme,
+    accentColor,
+    backgroundMusicVolume,
+    profileColorOptions: PROFILE_COLOR_OPTIONS,
     language,
     sessionStatus,
     recoveryState,

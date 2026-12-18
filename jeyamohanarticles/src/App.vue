@@ -4,8 +4,10 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
   Archive,
   Bookmark,
+  BookOpen,
   Check,
   ChevronLeft,
+  Clock3,
   Copy,
   Download,
   ExternalLink,
@@ -27,6 +29,8 @@ import { useWorkspace } from './stores/workspace.js'
 import { getWorkspaceRecoveryData } from './services/articleStorage.js'
 import { requestPersistentBrowserStorage } from './services/browserStorage.js'
 import { runNetworkSpeedTest } from './services/networkSpeedTest.js'
+import { recordDeviceVisit } from './services/deviceVisitHistory.js'
+import { startDailyRefresh, stopDailyRefresh } from './services/dailyRefreshScheduler.js'
 import { translate } from './i18n.js'
 import GoogleAiSearch from './components/common/GoogleAiSearch.vue'
 import ProfileAvatar from './components/common/ProfileAvatar.vue'
@@ -35,6 +39,10 @@ const route = useRoute()
 const router = useRouter()
 const { workspace, posts, saveStatus, theme, language, recoveryState, sessionStatus, setSessionStatus } = useWorkspace()
 const mobileMenuOpen = ref(false)
+const navigationMediaQuery = typeof window.matchMedia === 'function'
+  ? window.matchMedia('(max-width: 1199px)')
+  : null
+const isMobileNavigation = ref(navigationMediaQuery ? navigationMediaQuery.matches : window.innerWidth < 1200)
 const contactUrl = 'https://jmsitenew.vercel.app/'
 const contactUrlCopied = ref(false)
 const contactUrlCopyFailed = ref(false)
@@ -47,18 +55,36 @@ const online = ref(navigator.onLine)
 const networkTest = ref(null)
 const browserStorageStatus = ref('checking')
 const connectionInfo = ref(readConnectionInfo())
+const startupLoading = ref(true)
+const navigationLoading = ref(false)
+const startupStages = ['Offline', 'Online', 'Physical', 'Virtual', 'Nature', 'Artificial']
+const startupStage = ref(0)
 let clockTimer
 let noticeTimer
+let startupTimer
+let startupStageTimer
+let navigationTimer
 let networkAbortController
 let bodyOverflowBeforeMobileMenu = null
+
+try {
+  recordDeviceVisit(isMobileNavigation.value ? 'mobile' : 'web')
+} catch {
+  errorNotice.value = {
+    title: 'Device history unavailable',
+    message: 'Could not save the mobile/web visit topic in this browser.',
+  }
+}
 
 const navItems = [
   { name: 'compose', label: 'Write a Post', icon: House },
   { name: 'editor', label: 'Article Editor', icon: PenLine },
   { name: 'articles', label: 'Articles Management', icon: FileText },
+  { name: 'book-builder', label: 'Book Builder', icon: BookOpen },
   { name: 'bookmarks', label: 'Bookmarks', icon: Bookmark },
   { name: 'archive', label: 'Archive', icon: Archive },
   { name: 'backup', label: 'Backup and restore', icon: Download },
+  { name: 'changelog', label: 'Changelog', icon: Clock3 },
   { name: 'profile', label: 'Profile', icon: Settings },
 ]
 const pageTitle = computed(() => translate(route.meta.title || 'Jeyamohan Articles', language.value))
@@ -157,14 +183,37 @@ function onConnectionInfoChange() {
 }
 
 function onAppError(event) {
-  errorNotice.value = event.detail || { title: 'Something went wrong', message: 'Please try again.' }
+  const detail = event.detail || { title: 'Something went wrong', message: 'Please try again.' }
+  errorNotice.value = {
+    title: t(detail.title || 'Something went wrong'),
+    message: t(detail.message || 'Please try again.'),
+  }
   window.clearTimeout(noticeTimer)
   noticeTimer = window.setTimeout(() => { errorNotice.value = null }, 6000)
 }
 
-function navigateTo(name) {
+function navigateMobile(name, navigate, event) {
   mobileMenuOpen.value = false
+  if (typeof navigate === 'function') {
+    navigate(event)
+    return
+  }
   router.push({ name })
+}
+
+function navigateWeb(name, navigate, event) {
+  if (typeof navigate === 'function') {
+    navigate(event)
+    return
+  }
+  router.push({ name })
+}
+
+function updateNavigationMode(event) {
+  isMobileNavigation.value = typeof event?.matches === 'boolean'
+    ? event.matches
+    : window.innerWidth < 1200
+  if (!isMobileNavigation.value) mobileMenuOpen.value = false
 }
 
 function handleMobileNavigationKeydown(event) {
@@ -205,6 +254,14 @@ watch(mobileMenuOpen, async (isOpen) => {
   }
   await nextTick()
   mobileMenuButton.value?.focus()
+})
+
+watch(() => route.fullPath, () => {
+  navigationLoading.value = true
+  window.clearTimeout(navigationTimer)
+  navigationTimer = window.setTimeout(() => {
+    navigationLoading.value = false
+  }, 360)
 })
 
 function navigateBack() {
@@ -249,6 +306,12 @@ function downloadRecoveryCopy() {
 }
 
 onMounted(() => {
+  startupStageTimer = window.setInterval(() => {
+    startupStage.value = (startupStage.value + 1) % startupStages.length
+  }, 500)
+  startupTimer = window.setTimeout(() => {
+    startupLoading.value = false
+  }, 3000)
   requestPersistentBrowserStorage().then((status) => {
     browserStorageStatus.value = status
   })
@@ -257,25 +320,69 @@ onMounted(() => {
   window.addEventListener('online', onOnlineChange)
   window.addEventListener('offline', onOnlineChange)
   window.addEventListener('jeyamohan:app-error', onAppError)
+  navigationMediaQuery?.addEventListener?.('change', updateNavigationMode)
   navigator.connection?.addEventListener?.('change', onConnectionInfoChange)
+  try {
+    startDailyRefresh(() => ({
+      title: t('Jeyamohan Articles'),
+      body: t('The scheduled writing-space refresh is starting now.'),
+    }))
+  } catch (error) {
+    onAppError({
+      detail: {
+        title: 'Daily refresh unavailable',
+        message: error instanceof Error ? error.message : 'Could not start the scheduled refresh.',
+      },
+    })
+  }
 })
 
 onUnmounted(() => {
   networkAbortController?.abort()
+  stopDailyRefresh()
   window.clearInterval(clockTimer)
+  window.clearInterval(startupStageTimer)
   window.clearTimeout(noticeTimer)
+  window.clearTimeout(startupTimer)
+  window.clearTimeout(navigationTimer)
   window.removeEventListener('keydown', handleMobileNavigationKeydown)
   if (bodyOverflowBeforeMobileMenu !== null) document.body.style.overflow = bodyOverflowBeforeMobileMenu
   window.removeEventListener('online', onOnlineChange)
   window.removeEventListener('offline', onOnlineChange)
   window.removeEventListener('jeyamohan:app-error', onAppError)
+  navigationMediaQuery?.removeEventListener?.('change', updateNavigationMode)
   navigator.connection?.removeEventListener?.('change', onConnectionInfoChange)
 })
 </script>
 
 <template>
   <main
-    v-if="sessionStatus !== 'active'"
+    v-if="startupLoading"
+    class="startup-loading-screen"
+    role="status"
+    aria-live="polite"
+  >
+    <span class="startup-snowflake snowflake-one" aria-hidden="true">❄</span>
+    <span class="startup-snowflake snowflake-two" aria-hidden="true">❄</span>
+    <span class="startup-snowflake snowflake-three" aria-hidden="true">❄</span>
+    <span class="startup-snowflake snowflake-four" aria-hidden="true">❄</span>
+    <span class="startup-snowflake snowflake-five" aria-hidden="true">❄</span>
+    <span class="startup-snowflake snowflake-six" aria-hidden="true">❄</span>
+    <span class="startup-snowflake snowflake-seven" aria-hidden="true">❄</span>
+    <span class="startup-snowflake snowflake-eight" aria-hidden="true">❄</span>
+    <section class="startup-loading-card" aria-label="Loading Jeyamohan Articles">
+      <span class="brand-mark startup-loading-mark">ஜெ</span>
+      <strong>Jeyamohan Articles</strong>
+      <span class="startup-loading-caption">{{ startupStages[startupStage] }}</span>
+      <span class="startup-loading-dots" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </span>
+    </section>
+  </main>
+  <main
+    v-else-if="sessionStatus !== 'active'"
     class="local-session-screen"
   >
     <section class="local-session-card surface-card">
@@ -317,6 +424,7 @@ onUnmounted(() => {
         />
       </button>
       <button
+        v-if="isMobileNavigation"
         ref="mobileMenuButton"
         class="icon-button mobile-menu-button"
         type="button"
@@ -336,8 +444,10 @@ onUnmounted(() => {
       </button>
       <RouterLink
         class="brand"
-        :to="{ name: 'compose' }"
-        aria-label="Jeyamohan Articles home"
+        :class="{ 'is-profile-active': route.name === 'profile' }"
+        :to="{ name: 'profile' }"
+        :aria-current="route.name === 'profile' ? 'page' : undefined"
+        :aria-label="t('Writer profile')"
       >
         <span class="brand-mark">ஜெ</span>
         <span class="brand-copy">        <strong>Jeyamohan</strong><small>{{ t('Personal writing space') }}</small></span>
@@ -385,10 +495,11 @@ onUnmounted(() => {
           class="profile-button"
           type="button"
           :aria-label="t('Profile')"
-          @click="navigateTo('profile')"
+          @click="isMobileNavigation ? navigateMobile('profile') : navigateWeb('profile')"
         >
           <ProfileAvatar :profile="workspace.profile" />
           <span class="profile-button-name">{{ profileName }}</span>
+          <span class="writer-badge">{{ t('Writer') }}</span>
         </button>
       </div>
     </header>
@@ -432,6 +543,11 @@ onUnmounted(() => {
         v-else
         class="status-detail"
       >{{ online ? 'Network status' : 'Local edits are still available' }}</span>
+      <span class="header-motto">
+        <strong>{{ t('Always focus on development') }}</strong>
+        <span aria-hidden="true">·</span>
+        <span>{{ t('God book always bad') }}</span>
+      </span>
       <button
         v-if="online"
         class="status-test-button"
@@ -509,13 +625,14 @@ onUnmounted(() => {
 
     <div class="app-body">
       <aside
+        v-if="!isMobileNavigation"
         class="desktop-navigation"
         aria-label="Main navigation"
       >
         <button
           class="sidebar-profile"
           type="button"
-          @click="navigateTo('profile')"
+          @click="navigateWeb('profile')"
         >
           <ProfileAvatar
             :profile="workspace.profile"
@@ -528,22 +645,36 @@ onUnmounted(() => {
           <RouterLink
             v-for="item in navItems"
             :key="item.name"
+            v-slot="{ href, navigate, isActive }"
             :to="{ name: item.name }"
-            class="nav-link"
-            :class="{ active: route.name === item.name }"
+            custom
           >
-            <component
-              :is="item.icon"
-              :size="18"
-            />
-            <span>{{ t(item.label) }}</span>
+            <a
+              :href="href"
+              class="nav-link"
+              :class="{ active: isActive }"
+              @click="navigateWeb(item.name, navigate, $event)"
+            >
+              <component
+                :is="item.icon"
+                :size="18"
+              />
+              <span>{{ t(item.label) }}</span>
+            </a>
           </RouterLink>
           <RouterLink
+            v-slot="{ href, navigate, isActive }"
             :to="{ name: 'external-ai-tools' }"
-            class="nav-link"
-            :class="{ active: route.name === 'external-ai-tools' }"
+            custom
           >
-            <Search :size="18" /><span>{{ t('Multi-AI Search') }}</span>
+            <a
+              :href="href"
+              class="nav-link"
+              :class="{ active: isActive }"
+              @click="navigateWeb('external-ai-tools', navigate, $event)"
+            >
+              <Search :size="18" /><span>{{ t('Multi-AI Search') }}</span>
+            </a>
           </RouterLink>
         </nav>
         <div class="sidebar-save-state">
@@ -556,7 +687,7 @@ onUnmounted(() => {
       </aside>
 
       <div
-        v-if="mobileMenuOpen"
+        v-if="isMobileNavigation && mobileMenuOpen"
         class="mobile-navigation-backdrop"
         @click.self="mobileMenuOpen = false"
       >
@@ -583,23 +714,36 @@ onUnmounted(() => {
             <RouterLink
               v-for="item in navItems"
               :key="item.name"
+              v-slot="{ href, navigate, isActive }"
               :to="{ name: item.name }"
-              class="nav-link"
-              :class="{ active: route.name === item.name }"
-              @click="mobileMenuOpen = false"
+              custom
             >
-              <component
-                :is="item.icon"
-                :size="18"
-              />
-              <span>{{ t(item.label) }}</span>
+              <a
+                :href="href"
+                class="nav-link"
+                :class="{ active: isActive }"
+                @click="navigateMobile(item.name, navigate, $event)"
+              >
+                <component
+                  :is="item.icon"
+                  :size="18"
+                />
+                <span>{{ t(item.label) }}</span>
+              </a>
             </RouterLink>
             <RouterLink
+              v-slot="{ href, navigate, isActive }"
               :to="{ name: 'external-ai-tools' }"
-              class="nav-link"
-              @click="mobileMenuOpen = false"
+              custom
             >
-              <Search :size="18" /><span>{{ t('Multi-AI Search') }}</span>
+              <a
+                :href="href"
+                class="nav-link"
+                :class="{ active: isActive }"
+                @click="navigateMobile('external-ai-tools', navigate, $event)"
+              >
+                <Search :size="18" /><span>{{ t('Multi-AI Search') }}</span>
+              </a>
             </RouterLink>
           </nav>
         </div>
@@ -637,7 +781,39 @@ onUnmounted(() => {
             Download recovery data
           </button>
         </section>
-        <RouterView />
+        <div
+          v-if="navigationLoading"
+          class="page-wrap route-navigation-skeleton"
+          role="status"
+          aria-live="polite"
+          :aria-label="t('Loading page')"
+        >
+          <div
+            class="route-skeleton-heading"
+            aria-hidden="true"
+          >
+            <span class="route-skeleton-shape is-eyebrow" />
+            <span class="route-skeleton-shape is-title" />
+            <span class="route-skeleton-shape is-text" />
+            <span class="route-skeleton-shape is-text is-short" />
+          </div>
+          <div
+            class="route-skeleton-grid"
+            aria-hidden="true"
+          >
+            <div
+              v-for="card in 4"
+              :key="card"
+              class="route-skeleton-card"
+            >
+              <span class="route-skeleton-shape is-card-title" />
+              <span class="route-skeleton-shape is-card-line" />
+              <span class="route-skeleton-shape is-card-line is-short" />
+              <span class="route-skeleton-shape is-card-footer" />
+            </div>
+          </div>
+        </div>
+        <RouterView v-else />
         <footer class="app-footer">
           <div class="footer-inner">
             <div class="footer-contact-group">
