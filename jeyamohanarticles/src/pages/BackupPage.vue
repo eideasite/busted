@@ -144,7 +144,7 @@ async function importFiles(event) {
         if (!saved) throw new Error(t('Could not save imported file: {name}.').replace('{name}', file.name))
         importedPosts += 1
       } else {
-        throw new Error(t('Unsupported file type: {name}. Choose a Jeyamohan ZIP, TXT, or PNG/JPEG/GIF/WebP image.')
+        throw new Error(t('Unsupported file type: {name}. Choose a Writing & Reading ZIP, TXT, or PNG/JPEG/GIF/WebP image.')
           .replace('{name}', file.name))
       }
       processed += 1
@@ -188,14 +188,14 @@ function goHome() {
           <h2>{{ t('Browser storage') }}</h2>
           <p>{{ t('The browser controls storage capacity. Keep a ZIP backup before it gets close to full.') }}</p>
         </div>
-        <button
+        <v-btn
           class="button button-secondary"
           type="button"
           :disabled="busy"
           @click="refreshStorage"
         >
           <RefreshCw :size="16" />{{ t('Refresh estimate') }}
-        </button>
+        </v-btn>
       </div>
       <div
         v-if="storage.status === 'ready'"
@@ -229,28 +229,28 @@ function goHome() {
     <section class="surface-card backup-actions-card">
       <div>
         <h2>{{ t('Full app backup') }}</h2>
-        <p>{{ t('Includes articles, posts and images, highlights, bookmarks, drafts, and saved preferences. ZIP files are organized into date folders and kept under 387 MB each.') }}</p>
+        <p>{{ t('Includes articles, posts and images, highlights, bookmarks, drafts, and saved preferences. ZIP parts are organized into date folders and kept at or below 387 MB each.') }}</p>
         <p class="backup-storage-note">
           {{ t('Restore merges new IDs and keeps existing content; duplicate items and existing preferences are not overwritten.') }}
         </p>
       </div>
       <div class="backup-action-buttons">
-        <button
+        <v-btn
           class="button button-secondary"
           type="button"
           :disabled="busy"
           @click="fileInput?.click()"
         >
           <FolderUp :size="17" />{{ t('Import ZIP, TXT, or images') }}
-        </button>
-        <button
+        </v-btn>
+        <v-btn
           class="button button-primary"
           type="button"
           :disabled="busy"
           @click="downloadBackup"
         >
           <Download :size="17" />{{ t('Download full backup') }}
-        </button>
+        </v-btn>
       </div>
       <input
         ref="fileInput"
@@ -269,22 +269,22 @@ function goHome() {
           <p>{{ t('Select multiple posts to download as a date-organized ZIP. Imported TXT and image files appear on Home as posts.') }}</p>
         </div>
         <div class="backup-action-buttons">
-          <button
+          <v-btn
             class="text-button"
             type="button"
             :disabled="busy || !sortedPosts.length"
             @click="toggleAllPosts"
           >
             {{ t(selectedPostIds.length === sortedPosts.length ? 'Clear selection' : 'Select all') }}
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             class="button button-primary"
             type="button"
             :disabled="busy || !selectedPosts.length"
             @click="downloadSelected"
           >
             <Download :size="17" />{{ t('Download selected ({count})').replace('{count}', String(selectedPosts.length)) }}
-          </button>
+          </v-btn>
         </div>
       </div>
       <p
@@ -333,12 +333,12 @@ function goHome() {
     >
       {{ statusMessage }}
     </p>
-    <button
+    <v-btn
       class="text-button backup-home-button"
       type="button"
       @click="goHome"
     >
       {{ t('Open Home') }}
-    </button>
+    </v-btn>
   </div>
 </template>

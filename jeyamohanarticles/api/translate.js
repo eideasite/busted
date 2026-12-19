@@ -3,7 +3,7 @@ import process from 'node:process'
 
 const GOOGLE_TRANSLATE_URL = 'https://translation.googleapis.com/language/translate/v2'
 const MAX_TEXT_BYTES = 100_000
-const ALLOWED_LANGUAGES = new Set(['en', 'ta'])
+const ALLOWED_LANGUAGES = new Set(['en', 'si', 'ta', 'de', 'ru', 'ja', 'ms', 'hi', 'te', 'ml', 'uk'])
 
 function respond(response, status, body) {
   response.statusCode = status
@@ -71,6 +71,7 @@ async function requestGoogleTranslation(text, targetLanguage, apiKey) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ q: text, target: targetLanguage, format: 'text' }),
+      signal: AbortSignal.timeout(10_000),
     })
   } catch {
     throw new Error('Could not reach Google Translate.')
@@ -126,7 +127,7 @@ export default async function translateHandler(request, response) {
   const text = typeof body?.text === 'string' ? body.text : ''
   const requestedTarget = body?.targetLanguage
   if (!text.trim() || !ALLOWED_LANGUAGES.has(requestedTarget)) {
-    respond(response, 400, { error: 'Provide text and a supported target language (en or ta).' })
+    respond(response, 400, { error: 'Provide text and a supported target language.' })
     return
   }
   if (Buffer.byteLength(text, 'utf8') > MAX_TEXT_BYTES) {

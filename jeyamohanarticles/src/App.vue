@@ -4,17 +4,16 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
   Archive,
   Bookmark,
-  BookOpen,
+  CalendarDays,
   Check,
   ChevronLeft,
-  Clock3,
   Copy,
   Download,
   ExternalLink,
   FileText,
   House,
   Info,
-  Mail,
+  Layers,
   Menu,
   Moon,
   PenLine,
@@ -34,10 +33,32 @@ import { startDailyRefresh, stopDailyRefresh } from './services/dailyRefreshSche
 import { translate } from './i18n.js'
 import GoogleAiSearch from './components/common/GoogleAiSearch.vue'
 import ProfileAvatar from './components/common/ProfileAvatar.vue'
+import ButterflyIcon from './components/common/ButterflyIcon.vue'
+import ButterflyFlight from './components/common/ButterflyFlight.vue'
+import DailyBriefing from './components/common/DailyBriefing.vue'
+import LockDoorIllustration from './components/common/LockDoorIllustration.vue'
+import { APP_LANGUAGES } from './utils/languages.js'
+import { userFacingError } from './utils/userFacingError.js'
 
 const route = useRoute()
 const router = useRouter()
-const { workspace, posts, saveStatus, theme, language, recoveryState, sessionStatus, setSessionStatus } = useWorkspace()
+const { workspace, posts, saveStatus, theme, language, recoveryState, sessionStatus, setSessionStatus, workspaceReady } = useWorkspace()
+const WRITING_SPACE_PIN = '1234'
+const IDLE_LOCK_DURATION_MS = 90_000
+const autoLocked = ref(false)
+const unlockPin = ref('')
+const unlockError = ref('')
+const isUnlocking = ref(false)
+const securityCodeLabels = [
+  { name: 'PIN', emoji: '🔑' },
+  { name: 'PIN NUMBER', emoji: '🔐' },
+  { name: 'CVC', emoji: '💳' },
+  { name: 'OTP', emoji: '📲' },
+]
+const currentTime = ref(new Date())
+const securityCodeLabelIndex = computed(() => currentTime.value.getSeconds() % securityCodeLabels.length)
+const securityCodeLabel = computed(() => securityCodeLabels[securityCodeLabelIndex.value].name)
+const securityCodeEmoji = computed(() => securityCodeLabels[securityCodeLabelIndex.value].emoji)
 const mobileMenuOpen = ref(false)
 const navigationMediaQuery = typeof window.matchMedia === 'function'
   ? window.matchMedia('(max-width: 1199px)')
@@ -57,15 +78,30 @@ const browserStorageStatus = ref('checking')
 const connectionInfo = ref(readConnectionInfo())
 const startupLoading = ref(true)
 const navigationLoading = ref(false)
-const startupStages = ['Offline', 'Online', 'Physical', 'Virtual', 'Nature', 'Artificial']
+const startupStages = ['Starting workspace', 'Loading articles', 'Loading highlights', 'Preparing your writing space', 'All systems go']
+const STARTUP_DURATION_MS = 4000
+const startupProgress = ref(0)
+const startupSymbols = [
+  '❄️', '✅', '✌🏼', '🕊️', '🛶', '🚤', '⚡', '🔥', '🐾', '🐿️', '🎄', '🏃🏽‍♂️', '😌', '💥', '🌙', '🌏',
+  '🍃', '🌬️', '⛈️', '🌦️', '🌨️', '🌩️', '☀️', '💫', '🟥', '🟨', '🟩', '🟦', '🕛', '🏁', '❇️', '✒️',
+  '✏️', '🔍', '🔒', '🔓', '✂️', '📚', '📁', '📈', '📉', '🎁', '🧽', '🧪', '💉', '💊', '🩻', '🔭',
+  '🔬', '🛡️', '🧲', '🔧', '💳', '💡', '🛟', '🪝', '✈️', '🎼', '🎤', '🛰️', '🦋', '✍️', '📖', '✨',
+]
 const startupStage = ref(0)
 let clockTimer
 let noticeTimer
 let startupTimer
+let startupProgressTimer
+let idleLockTimer
+let unlockTimer
+let lastIdleActivityAt = Date.now()
 let startupStageTimer
 let navigationTimer
 let networkAbortController
 let bodyOverflowBeforeMobileMenu = null
+let lastErrorNoticeKey = ''
+let lastErrorNoticeAt = 0
+let startupWorkspaceResult = null
 
 try {
   recordDeviceVisit(isMobileNavigation.value ? 'mobile' : 'web')
@@ -80,17 +116,154 @@ const navItems = [
   { name: 'compose', label: 'Write a Post', icon: House },
   { name: 'editor', label: 'Article Editor', icon: PenLine },
   { name: 'articles', label: 'Articles Management', icon: FileText },
-  { name: 'book-builder', label: 'Book Builder', icon: BookOpen },
+  { name: 'book-builder', label: 'Book Builder', icon: ButterflyIcon },
+  { name: 'wireframe-builder', label: 'Wireframe Builder', icon: Layers },
   { name: 'bookmarks', label: 'Bookmarks', icon: Bookmark },
   { name: 'archive', label: 'Archive', icon: Archive },
   { name: 'backup', label: 'Backup and restore', icon: Download },
-  { name: 'changelog', label: 'Changelog', icon: Clock3 },
-  { name: 'profile', label: 'Profile', icon: Settings },
+  { name: 'profile', label: 'Settings', icon: Settings },
 ]
-const pageTitle = computed(() => translate(route.meta.title || 'Jeyamohan Articles', language.value))
-const profileName = computed(() => workspace.value.profile.name || 'Jeyamohan')
+const mobileBottomNavItems = [
+  { key: 'home', name: 'compose', label: 'Home', icon: House },
+  { key: 'schedule', name: 'profile', hash: '#daily-refresh-settings', label: 'Schedule', icon: CalendarDays },
+  { key: 'writing', name: 'editor', label: 'Writing', icon: PenLine },
+  { key: 'settings', name: 'profile', label: 'Settings', icon: Settings },
+]
+const pageTitle = computed(() => translate(route.meta.title || 'Writing & Reading', language.value))
+const profileName = computed(() => workspace.value.profile.name || 'Writer')
 const t = (text) => translate(text, language.value)
 const pendingSyncCount = computed(() => posts.value.filter((post) => post.syncStatus === 'pending').length)
+
+function isBottomNavActive(item) {
+  if (item.key === 'schedule') return route.name === 'profile' && route.hash === item.hash
+  if (item.key === 'settings') return route.name === 'profile' && route.hash !== '#daily-refresh-settings'
+  return route.name === item.name
+}
+
+function startupSymbolStyle(index) {
+  return {
+    '--symbol-index': index,
+    '--symbol-left': `${(index * 31) % 92}%`,
+    '--symbol-top': `${(index * 47) % 92}%`,
+    '--symbol-duration': `${2.35 + (index % 7) * 0.19}s`,
+    '--symbol-delay': `${(index % 13) * 0.035}s`,
+  }
+}
+
+function finishStartup(workspaceResult) {
+  window.clearInterval(startupStageTimer)
+  startupStageTimer = null
+  window.clearInterval(startupProgressTimer)
+  startupProgressTimer = null
+  startupProgress.value = 100
+  startupStage.value = startupStages.length - 1
+  if (workspaceResult?.status === 'rejected') {
+    onAppError({ detail: { title: 'Workspace could not finish loading', message: 'Some saved writing may be unavailable in this browser.' } })
+  }
+  window.clearTimeout(startupTimer)
+  startupTimer = window.setTimeout(() => {
+    startupLoading.value = false
+  }, 240)
+}
+
+function lockWritingSpace() {
+  window.clearTimeout(unlockTimer)
+  isUnlocking.value = false
+  autoLocked.value = false
+  setSessionStatus('locked')
+}
+
+function lockWritingSpaceAfterIdle() {
+  if (sessionStatus.value !== 'active' || startupLoading.value) return
+  autoLocked.value = true
+  setSessionStatus('locked')
+}
+
+function scheduleIdleLock() {
+  window.clearTimeout(idleLockTimer)
+  if (sessionStatus.value !== 'active' || startupLoading.value) return
+  const idleFor = Date.now() - lastIdleActivityAt
+  idleLockTimer = window.setTimeout(
+    lockWritingSpaceAfterIdle,
+    Math.max(0, IDLE_LOCK_DURATION_MS - idleFor),
+  )
+}
+
+function recordUserActivity() {
+  if (sessionStatus.value !== 'active' || startupLoading.value) return
+  lastIdleActivityAt = Date.now()
+  scheduleIdleLock()
+}
+
+function handleVisibilityChange() {
+  const isVisible = document.visibilityState === 'visible'
+  document.documentElement.classList.toggle('app-hibernating', !isVisible)
+  if (!isVisible) {
+    stopDailyRefresh()
+    window.clearInterval(clockTimer)
+    clockTimer = null
+    window.clearInterval(startupStageTimer)
+    startupStageTimer = null
+    return
+  }
+
+  updateClock()
+  window.clearInterval(clockTimer)
+  clockTimer = window.setInterval(updateClock, 1000)
+  if (startupLoading.value && startupStageTimer === null) {
+    startupStageTimer = window.setInterval(() => {
+      startupStage.value = Math.min(startupStage.value + 1, startupStages.length - 2)
+    }, 500)
+  }
+  if (sessionStatus.value === 'active' && !startupLoading.value) {
+    if (Date.now() - lastIdleActivityAt >= IDLE_LOCK_DURATION_MS) lockWritingSpaceAfterIdle()
+    else scheduleIdleLock()
+  }
+  syncDailyRefresh()
+}
+
+function syncDailyRefresh() {
+  if (document.visibilityState !== 'visible') return
+  try {
+    startDailyRefresh(() => ({
+      title: t('Writing & Reading'),
+      body: t('The scheduled writing-space refresh is starting now.'),
+    }))
+  } catch (error) {
+    onAppError({
+      detail: {
+        title: 'Daily refresh unavailable',
+        message: error instanceof Error ? error.message : 'Could not start the scheduled refresh.',
+      },
+    })
+  }
+}
+
+watch([sessionStatus, startupLoading], ([status, isLoading], [previousStatus, wasLoading]) => {
+  if (status !== 'active' || isLoading) {
+    window.clearTimeout(idleLockTimer)
+    return
+  }
+  if (previousStatus !== 'active' || wasLoading) lastIdleActivityAt = Date.now()
+  scheduleIdleLock()
+})
+
+function unlockWritingSpace() {
+  if (isUnlocking.value) return
+  if (unlockPin.value !== WRITING_SPACE_PIN) {
+    unlockError.value = 'That PIN is incorrect. Try again.'
+    unlockPin.value = ''
+    return
+  }
+  unlockError.value = ''
+  unlockPin.value = ''
+  isUnlocking.value = true
+  unlockTimer = window.setTimeout(() => {
+    autoLocked.value = false
+    isUnlocking.value = false
+    setSessionStatus('active')
+  }, 520)
+}
 
 async function copyContactUrl() {
   contactUrlCopied.value = false
@@ -166,11 +339,14 @@ function readConnectionInfo() {
 }
 
 function updateClock() {
+  const now = new Date()
+  currentTime.value = now
   clock.value = new Intl.DateTimeFormat('en-GB', {
     hour: '2-digit',
     minute: '2-digit',
+    second: '2-digit',
     hourCycle: 'h23',
-  }).format(new Date())
+  }).format(now)
 }
 
 function onOnlineChange() {
@@ -184,9 +360,14 @@ function onConnectionInfoChange() {
 
 function onAppError(event) {
   const detail = event.detail || { title: 'Something went wrong', message: 'Please try again.' }
+  const message = userFacingError(detail.message)
+  const noticeKey = `${detail.title || 'Something went wrong'}:${message}`
+  if (noticeKey === lastErrorNoticeKey && Date.now() - lastErrorNoticeAt < 6000) return
+  lastErrorNoticeKey = noticeKey
+  lastErrorNoticeAt = Date.now()
   errorNotice.value = {
     title: t(detail.title || 'Something went wrong'),
-    message: t(detail.message || 'Please try again.'),
+    message: t(message),
   }
   window.clearTimeout(noticeTimer)
   noticeTimer = window.setTimeout(() => { errorNotice.value = null }, 6000)
@@ -274,7 +455,7 @@ function navigateBack() {
 }
 
 function toggleTheme() {
-  theme.value = theme.value === 'dark' ? 'light' : 'dark'
+  theme.value = theme.value === 'light' ? 'dark' : 'light'
 }
 
 async function testConnection() {
@@ -300,56 +481,69 @@ function downloadRecoveryCopy() {
   const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `jeyamohan-workspace-recovery-${new Date().toISOString().slice(0, 10)}.json`
+  anchor.download = `writing-reading-recovery-${new Date().toISOString().slice(0, 10)}.json`
   anchor.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 onMounted(() => {
-  startupStageTimer = window.setInterval(() => {
-    startupStage.value = (startupStage.value + 1) % startupStages.length
-  }, 500)
-  startupTimer = window.setTimeout(() => {
-    startupLoading.value = false
-  }, 3000)
+  document.documentElement.classList.toggle('app-hibernating', document.visibilityState !== 'visible')
+  if (document.visibilityState === 'visible') {
+    startupStageTimer = window.setInterval(() => {
+      startupStage.value = Math.min(startupStage.value + 1, startupStages.length - 2)
+    }, 500)
+  }
+  const startupStartedAt = performance.now()
+  startupProgressTimer = window.setInterval(() => {
+    const elapsed = performance.now() - startupStartedAt
+    startupProgress.value = Math.min(100, Math.round((elapsed / STARTUP_DURATION_MS) * 100))
+    startupStage.value = Math.min(
+      Math.floor(startupProgress.value / 25),
+      startupStages.length - 2,
+    )
+  }, 100)
+  Promise.allSettled([workspaceReady]).then(([workspaceResult]) => {
+    startupWorkspaceResult = workspaceResult
+  })
+  startupTimer = window.setTimeout(() => finishStartup(startupWorkspaceResult), STARTUP_DURATION_MS)
   requestPersistentBrowserStorage().then((status) => {
     browserStorageStatus.value = status
   })
   updateClock()
-  clockTimer = window.setInterval(updateClock, 30000)
+  if (document.visibilityState === 'visible') clockTimer = window.setInterval(updateClock, 1000)
   window.addEventListener('online', onOnlineChange)
   window.addEventListener('offline', onOnlineChange)
-  window.addEventListener('jeyamohan:app-error', onAppError)
+  window.addEventListener('writing-reading:app-error', onAppError)
+  for (const eventName of ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'wheel', 'scroll']) {
+    window.addEventListener(eventName, recordUserActivity, { passive: true })
+  }
+  document.addEventListener('visibilitychange', handleVisibilityChange)
   navigationMediaQuery?.addEventListener?.('change', updateNavigationMode)
   navigator.connection?.addEventListener?.('change', onConnectionInfoChange)
-  try {
-    startDailyRefresh(() => ({
-      title: t('Jeyamohan Articles'),
-      body: t('The scheduled writing-space refresh is starting now.'),
-    }))
-  } catch (error) {
-    onAppError({
-      detail: {
-        title: 'Daily refresh unavailable',
-        message: error instanceof Error ? error.message : 'Could not start the scheduled refresh.',
-      },
-    })
-  }
+  syncDailyRefresh()
 })
 
 onUnmounted(() => {
   networkAbortController?.abort()
   stopDailyRefresh()
+  document.documentElement.classList.remove('app-hibernating')
   window.clearInterval(clockTimer)
   window.clearInterval(startupStageTimer)
   window.clearTimeout(noticeTimer)
   window.clearTimeout(startupTimer)
+  window.clearInterval(startupProgressTimer)
+  window.clearTimeout(idleLockTimer)
+  window.clearTimeout(unlockTimer)
   window.clearTimeout(navigationTimer)
   window.removeEventListener('keydown', handleMobileNavigationKeydown)
   if (bodyOverflowBeforeMobileMenu !== null) document.body.style.overflow = bodyOverflowBeforeMobileMenu
   window.removeEventListener('online', onOnlineChange)
   window.removeEventListener('offline', onOnlineChange)
-  window.removeEventListener('jeyamohan:app-error', onAppError)
+  window.removeEventListener('writing-reading:app-error', onAppError)
+  for (const eventName of ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'wheel', 'scroll']) {
+    window.removeEventListener(eventName, recordUserActivity)
+  }
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
   navigationMediaQuery?.removeEventListener?.('change', updateNavigationMode)
   navigator.connection?.removeEventListener?.('change', onConnectionInfoChange)
 })
@@ -362,56 +556,201 @@ onUnmounted(() => {
     role="status"
     aria-live="polite"
   >
-    <span class="startup-snowflake snowflake-one" aria-hidden="true">❄</span>
-    <span class="startup-snowflake snowflake-two" aria-hidden="true">❄</span>
-    <span class="startup-snowflake snowflake-three" aria-hidden="true">❄</span>
-    <span class="startup-snowflake snowflake-four" aria-hidden="true">❄</span>
-    <span class="startup-snowflake snowflake-five" aria-hidden="true">❄</span>
-    <span class="startup-snowflake snowflake-six" aria-hidden="true">❄</span>
-    <span class="startup-snowflake snowflake-seven" aria-hidden="true">❄</span>
-    <span class="startup-snowflake snowflake-eight" aria-hidden="true">❄</span>
-    <section class="startup-loading-card" aria-label="Loading Jeyamohan Articles">
-      <span class="brand-mark startup-loading-mark">ஜெ</span>
-      <strong>Jeyamohan Articles</strong>
+    <div
+      class="startup-butterfly-scene"
+      aria-hidden="true"
+    >
+      <ButterflyFlight class="startup-butterfly flight-one" />
+      <ButterflyFlight class="startup-butterfly flight-two" />
+      <ButterflyFlight class="startup-butterfly flight-three" />
+      <ButterflyFlight class="startup-butterfly flight-four" />
+      <div class="startup-floating-symbols">
+        <span
+          v-for="(symbol, index) in startupSymbols.slice(0, 16)"
+          :key="symbol"
+          :style="startupSymbolStyle(index)"
+        >{{ symbol }}</span>
+        <span
+          v-for="(symbol, index) in startupSymbols.slice(16)"
+          :key="`extra-${symbol}`"
+          :style="startupSymbolStyle(index + 16)"
+        >{{ symbol }}</span>
+      </div>
+    </div>
+    <section
+      class="startup-loading-card"
+      aria-label="Loading Writing and Reading"
+    >
+      <span
+        class="startup-comic-burst"
+        aria-hidden="true"
+      />
+      <span
+        class="brand-mark startup-loading-mark"
+        aria-hidden="true"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <rect
+            x="5"
+            y="10"
+            width="14"
+            height="11"
+            rx="2"
+            stroke="currentColor"
+            stroke-width="2"
+          />
+          <path
+            d="M8 10V7a4 4 0 1 1 8 0v3"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+          <path
+            d="M12 14v3"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+        </svg>
+      </span>
+      <strong>Writing &amp; Reading</strong>
       <span class="startup-loading-caption">{{ startupStages[startupStage] }}</span>
-      <span class="startup-loading-dots" aria-hidden="true">
+      <span
+        class="startup-loading-dots"
+        aria-hidden="true"
+      >
         <span />
         <span />
         <span />
       </span>
+      <span
+        class="startup-loading-track"
+        role="progressbar"
+        :aria-valuemin="0"
+        :aria-valuemax="100"
+        :aria-valuenow="startupProgress"
+        :aria-label="`Loading progress ${startupProgress}%`"
+      ><span :style="{ width: `${startupProgress}%` }" /></span>
+      <span class="startup-loading-percent">{{ startupProgress }}%</span>
     </section>
   </main>
   <main
     v-else-if="sessionStatus !== 'active'"
     class="local-session-screen"
+    :class="{ 'is-unlocking': isUnlocking, 'has-daily-briefing': sessionStatus === 'locked' }"
   >
-    <section class="local-session-card surface-card">
-      <ProfileAvatar
-        :profile="workspace.profile"
-        size="large"
-      />
-      <p class="eyebrow">
-        Jeyamohan Articles
-      </p>
+    <section
+      class="local-session-card surface-card"
+      :class="{ 'has-unlock-error': Boolean(unlockError) }"
+    >
+      <div
+        v-if="sessionStatus === 'locked'"
+        class="lock-screen-brand"
+      >
+        <span class="lock-screen-brand-mark">Write</span>
+      </div>
+      <span
+        v-if="sessionStatus === 'locked'"
+        class="session-lock-icon"
+        aria-hidden="true"
+      >
+        <LockDoorIllustration :opening="isUnlocking" />
+      </span>
       <h1>{{ sessionStatus === 'signed-out' ? 'You are signed out' : 'Writing space locked' }}</h1>
-      <p>{{ sessionStatus === 'signed-out' ? 'Your articles and posts remain saved in this browser.' : 'This local lock hides the page only; it does not protect browser data.' }}</p>
-      <button
+      <p v-if="sessionStatus === 'signed-out'">
+        Your articles and posts remain saved in this browser.
+      </p>
+      <p
+        v-else-if="autoLocked"
+        class="local-session-subtitle"
+      >
+        Your workspace is currently locked.
+      </p>
+      <p
+        v-if="sessionStatus === 'locked' && !autoLocked"
+        class="local-session-subtitle"
+      >
+        Your workspace is currently locked.
+      </p>
+      <DailyBriefing
+        v-if="sessionStatus === 'locked'"
+        :now="currentTime"
+      />
+      <v-btn
+        v-if="sessionStatus === 'signed-out'"
         class="button button-primary"
         type="button"
         @click="setSessionStatus('active')"
       >
-        {{ sessionStatus === 'signed-out' ? `Continue as ${profileName}` : 'Unlock writing space' }}
-      </button>
-      <small>This profile works locally in this browser and is not connected to an online account.</small>
+        Continue as {{ profileName }}
+      </v-btn>
+      <form
+        v-else
+        class="session-pin-form"
+        @submit.prevent="unlockWritingSpace"
+      >
+        <label
+          for="writing-space-pin"
+          class="security-code-label"
+        >
+          <Transition
+            name="security-code"
+            mode="out-in"
+          >
+            <strong
+              :key="securityCodeLabelIndex"
+              class="security-code-value"
+            ><span aria-hidden="true">{{ securityCodeEmoji }}</span> {{ securityCodeLabel }}</strong>
+          </Transition>
+        </label>
+        <input
+          id="writing-space-pin"
+          v-model="unlockPin"
+          type="password"
+          inputmode="numeric"
+          autocomplete="off"
+          pattern="[0-9]{4}"
+          maxlength="4"
+          required
+          :aria-label="`Four-digit ${securityCodeLabel}`"
+          :placeholder="`Enter ${securityCodeLabel}`"
+          aria-describedby="writing-space-pin-error"
+          :disabled="isUnlocking"
+          @input="unlockError = ''"
+        >
+        <p
+          id="writing-space-pin-error"
+          class="session-pin-error"
+          aria-live="polite"
+        >
+          {{ unlockError }}
+        </p>
+        <v-btn
+          class="button button-primary"
+          type="submit"
+          :disabled="isUnlocking"
+        >
+          {{ isUnlocking ? 'Unlocking…' : 'Unlock writing space' }}
+        </v-btn>
+      </form>
+      <small
+        v-if="sessionStatus === 'locked'"
+        class="session-local-note"
+      >
+        Writing stays in this browser.
+      </small>
     </section>
   </main>
   <div
     v-else
     class="app-shell"
-    :class="{ 'is-dark': theme === 'dark' }"
+    :class="{ 'is-dark': theme !== 'light' }"
   >
     <header class="app-header">
-      <button
+      <v-btn
         v-if="route.name !== 'compose'"
         class="icon-button mobile-back-button"
         type="button"
@@ -422,8 +761,8 @@ onUnmounted(() => {
           :size="20"
           aria-hidden="true"
         />
-      </button>
-      <button
+      </v-btn>
+      <v-btn
         v-if="isMobileNavigation"
         ref="mobileMenuButton"
         class="icon-button mobile-menu-button"
@@ -441,17 +780,47 @@ onUnmounted(() => {
           v-else
           :size="20"
         />
-      </button>
-      <RouterLink
+      </v-btn>
+      <v-btn
         class="brand"
-        :class="{ 'is-profile-active': route.name === 'profile' }"
-        :to="{ name: 'profile' }"
-        :aria-current="route.name === 'profile' ? 'page' : undefined"
-        :aria-label="t('Writer profile')"
+        type="button"
+        :aria-label="t('Lock writing space')"
+        :title="t('Lock writing space')"
+        @click="lockWritingSpace"
       >
-        <span class="brand-mark">ஜெ</span>
-        <span class="brand-copy">        <strong>Jeyamohan</strong><small>{{ t('Personal writing space') }}</small></span>
-      </RouterLink>
+        <span
+          class="brand-mark"
+          aria-hidden="true"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+          >
+            <rect
+              x="5"
+              y="10"
+              width="14"
+              height="11"
+              rx="2"
+              stroke="currentColor"
+              stroke-width="2"
+            />
+            <path
+              d="M8 10V7a4 4 0 1 1 8 0v3"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+            <path
+              d="M12 14v3"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+          </svg>
+        </span>
+        <span class="brand-copy"><strong>Write</strong></span>
+      </v-btn>
       <GoogleAiSearch
         class="desktop-google-search"
         :label="t('Search Google')"
@@ -463,35 +832,36 @@ onUnmounted(() => {
         :submit-label="t('Search AI')"
       />
       <div class="header-tools">
-        <span class="header-greeting">{{ profileName }}</span>
         <select
           v-model="language"
           class="language-select"
-          :aria-label="t('Choose language')"
+          :aria-label="t('Translation language')"
+          :title="t('Translation language')"
         >
-          <option value="en">
-            English
-          </option>
-          <option value="ta">
-            தமிழ்
+          <option
+            v-for="option in APP_LANGUAGES"
+            :key="option.code"
+            :value="option.code"
+          >
+            {{ option.label }}
           </option>
         </select>
-        <button
+        <v-btn
           class="icon-button"
           type="button"
-          :aria-label="theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'"
+          :aria-label="theme !== 'light' ? 'Switch to light mode' : 'Switch to dark mode'"
           @click="toggleTheme"
         >
           <Sun
-            v-if="theme === 'dark'"
+            v-if="theme !== 'light'"
             :size="19"
           />
           <Moon
             v-else
             :size="19"
           />
-        </button>
-        <button
+        </v-btn>
+        <v-btn
           class="profile-button"
           type="button"
           :aria-label="t('Profile')"
@@ -500,7 +870,7 @@ onUnmounted(() => {
           <ProfileAvatar :profile="workspace.profile" />
           <span class="profile-button-name">{{ profileName }}</span>
           <span class="writer-badge">{{ t('Writer') }}</span>
-        </button>
+        </v-btn>
       </div>
     </header>
 
@@ -511,7 +881,7 @@ onUnmounted(() => {
     >
       <span class="status-time">{{ clock }}</span>
       <span class="status-divider">·</span>
-      <button
+      <v-btn
         class="status-connection"
         :class="[`quality-${networkQuality}`, { 'is-animated': networkDetailsOpen || networkTest?.status === 'running' }]"
         type="button"
@@ -530,7 +900,7 @@ onUnmounted(() => {
           :size="14"
           aria-hidden="true"
         />
-      </button>
+      </v-btn>
       <span
         v-if="networkTest?.status === 'success'"
         class="status-detail status-detail-speed"
@@ -548,7 +918,7 @@ onUnmounted(() => {
         <span aria-hidden="true">·</span>
         <span>{{ t('God book always bad') }}</span>
       </span>
-      <button
+      <v-btn
         v-if="online"
         class="status-test-button"
         type="button"
@@ -556,7 +926,7 @@ onUnmounted(() => {
         @click="testConnection"
       >
         {{ networkTest?.status === 'running' ? 'Testing…' : t('Run speed test') }}
-      </button>
+      </v-btn>
       <span
         class="status-save"
         :title="t(browserStorageStatusDescription)"
@@ -577,7 +947,7 @@ onUnmounted(() => {
           <strong>{{ t('Network status') }}</strong>
           <small>{{ t(networkQualityLabel) }}</small>
         </div>
-        <button
+        <v-btn
           class="icon-button"
           type="button"
           :aria-label="t('Close network details')"
@@ -586,7 +956,7 @@ onUnmounted(() => {
           <X
             :size="17"
           />
-        </button>
+        </v-btn>
       </div>
       <div class="network-metrics">
         <div>
@@ -629,7 +999,7 @@ onUnmounted(() => {
         class="desktop-navigation"
         aria-label="Main navigation"
       >
-        <button
+        <v-btn
           class="sidebar-profile"
           type="button"
           @click="navigateWeb('profile')"
@@ -640,7 +1010,7 @@ onUnmounted(() => {
           />
           <span><strong>{{ profileName }}</strong><small>Profile account</small></span>
           <UserRound :size="17" />
-        </button>
+        </v-btn>
         <nav>
           <RouterLink
             v-for="item in navItems"
@@ -701,14 +1071,14 @@ onUnmounted(() => {
           tabindex="-1"
         >
           <div class="mobile-navigation-title">
-            <strong id="mobile-navigation-heading">{{ t('Navigation') }}</strong><button
+            <strong id="mobile-navigation-heading">{{ t('Navigation') }}</strong><v-btn
               class="icon-button"
               type="button"
               :aria-label="t('Close navigation')"
               @click="mobileMenuOpen = false"
             >
               <X :size="20" />
-            </button>
+            </v-btn>
           </div>
           <nav aria-label="Mobile navigation">
             <RouterLink
@@ -765,7 +1135,37 @@ onUnmounted(() => {
           v-if="route.name !== 'compose' && route.name !== 'privacy-policy'"
           class="mobile-page-title"
         >
-          <span class="brand-mark">ஜெ</span><strong>{{ pageTitle }}</strong>
+          <span
+            class="brand-mark"
+            aria-hidden="true"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+            >
+              <rect
+                x="5"
+                y="10"
+                width="14"
+                height="11"
+                rx="2"
+                stroke="currentColor"
+                stroke-width="2"
+              />
+              <path
+                d="M8 10V7a4 4 0 1 1 8 0v3"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+              <path
+                d="M12 14v3"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+            </svg>
+          </span><strong>{{ pageTitle }}</strong>
         </div>
         <section
           v-if="recoveryState"
@@ -773,13 +1173,13 @@ onUnmounted(() => {
           role="status"
         >
           <div><strong>{{ recoveryState === 'blocked' ? 'Workspace data could not be saved safely.' : 'A recovery copy was preserved.' }}</strong><p>Download the recovery copy before reviewing or clearing browser data.</p></div>
-          <button
+          <v-btn
             class="button button-secondary"
             type="button"
             @click="downloadRecoveryCopy"
           >
             Download recovery data
-          </button>
+          </v-btn>
         </section>
         <div
           v-if="navigationLoading"
@@ -829,7 +1229,7 @@ onUnmounted(() => {
                     aria-hidden="true"
                   />
                 </a>
-                <button
+                <v-btn
                   class="footer-copy-button"
                   type="button"
                   :aria-label="t(contactUrlCopied ? 'Contact URL copied' : 'Copy contact URL')"
@@ -846,7 +1246,7 @@ onUnmounted(() => {
                     :size="16"
                     aria-hidden="true"
                   />
-                </button>
+                </v-btn>
               </div>
               <span
                 v-if="contactUrlCopyFailed"
@@ -863,26 +1263,45 @@ onUnmounted(() => {
               class="footer-links-row"
               :aria-label="t('Footer links')"
             >
-              <a
-                class="footer-email-link"
-                href="mailto:jeyamohan98@gmail.com"
-              >
-                <Mail
-                  :size="14"
-                  aria-hidden="true"
-                />
-                {{ t('Email') }}: jeyamohan98@gmail.com
-              </a>
               <RouterLink
                 class="footer-policy-link"
                 :to="{ name: 'privacy-policy' }"
               >{{ t('Privacy Policy') }}</RouterLink>
             </nav>
-            <span class="footer-copyright">© {{ new Date().getFullYear() }} Jeyamohan Manoharan. {{ t('All rights reserved.') }} Version 1.2.3(1)</span>
+            <span class="footer-copyright">© {{ new Date().getFullYear() }} Writing &amp; Reading. {{ t('All rights reserved.') }} Version 1.2.3(1)</span>
           </div>
         </footer>
       </main>
     </div>
+
+    <nav
+      v-if="sessionStatus === 'active'"
+      class="mobile-bottom-nav"
+      aria-label="Mobile navigation"
+    >
+      <RouterLink
+        v-for="item in mobileBottomNavItems"
+        :key="item.key"
+        v-slot="{ href, navigate }"
+        :to="{ name: item.name, hash: item.hash }"
+        custom
+      >
+        <a
+          :href="href"
+          class="mobile-bottom-nav-link"
+          :class="{ active: isBottomNavActive(item) }"
+          :aria-current="isBottomNavActive(item) ? 'page' : undefined"
+          @click="navigateWeb(item.name, navigate, $event)"
+        >
+          <component
+            :is="item.icon"
+            :size="18"
+            aria-hidden="true"
+          />
+          <span>{{ t(item.label) }}</span>
+        </a>
+      </RouterLink>
+    </nav>
 
     <div
       v-if="errorNotice"
@@ -891,14 +1310,14 @@ onUnmounted(() => {
     >
       <strong>{{ errorNotice.title }}</strong>
       <span>{{ errorNotice.message }}</span>
-      <button
+      <v-btn
         class="icon-button"
         type="button"
         aria-label="Dismiss error"
         @click="errorNotice = null"
       >
         <X :size="16" />
-      </button>
+      </v-btn>
     </div>
   </div>
 </template>

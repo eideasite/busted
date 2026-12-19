@@ -48,7 +48,7 @@ function readLocalPreferences() {
 
 export async function collectBackupSnapshot() {
   const workspace = loadWorkspace()
-  const [posts, highlights] = await Promise.all([loadStoredPosts(), Promise.resolve(loadHighlights())])
+  const [posts, highlights] = await Promise.all([loadStoredPosts(), loadHighlights()])
   return {
     workspace,
     posts,
@@ -149,7 +149,7 @@ export async function downloadFullBackup(snapshot, onProgress) {
     records,
     state: snapshot.state,
     format: BACKUP_FORMAT,
-    filenamePrefix: 'jeyamohan-backup',
+    filenamePrefix: 'writing-reading-backup',
     onProgress,
   })
 }
@@ -162,7 +162,7 @@ export async function downloadPostsArchive(posts, onProgress) {
   await downloadRecordArchives({
     records,
     format: POSTS_FORMAT,
-    filenamePrefix: 'jeyamohan-posts',
+    filenamePrefix: 'writing-reading-posts',
     onProgress,
   })
 }
@@ -196,7 +196,7 @@ export async function readBackupArchive(file) {
     throw new Error('The ZIP backup manifest is invalid.')
   }
   if (manifest?.version !== BACKUP_VERSION || !SUPPORTED_FORMATS.includes(manifest.format)) {
-    throw new Error('This ZIP is not a supported Jeyamohan backup.')
+    throw new Error('This ZIP is not a supported Writing & Reading backup.')
   }
 
   const snapshot = { articles: [], posts: [], highlights: [], state: null }

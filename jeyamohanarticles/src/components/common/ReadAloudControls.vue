@@ -142,38 +142,38 @@ onBeforeUnmount(() => {
     :aria-label="labels.readAloud"
   >
     <div class="read-aloud-actions">
-      <button
+      <v-btn
         class="button button-secondary"
         type="button"
         :disabled="!text.trim() || status === 'speaking' || status === 'paused'"
         @click="play"
       >
         {{ labels.play }}
-      </button>
-      <button
+      </v-btn>
+      <v-btn
         v-if="status === 'speaking'"
         class="button button-secondary"
         type="button"
         @click="pause"
       >
         {{ labels.pause }}
-      </button>
-      <button
+      </v-btn>
+      <v-btn
         v-else-if="status === 'paused'"
         class="button button-secondary"
         type="button"
         @click="resume"
       >
         {{ labels.resume }}
-      </button>
-      <button
+      </v-btn>
+      <v-btn
         class="button button-secondary"
         type="button"
         :disabled="status === 'idle' || status === 'finished' || status === 'unsupported'"
         @click="stop"
       >
         {{ labels.stop }}
-      </button>
+      </v-btn>
       <label
         v-if="voices.length"
         class="read-aloud-voice"

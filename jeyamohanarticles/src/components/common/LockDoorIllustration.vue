@@ -1,0 +1,146 @@
+<script setup>
+defineProps({
+  opening: { type: Boolean, default: false },
+})
+</script>
+
+<template>
+  <div
+    class="lock-door-illustration"
+    :class="{ 'is-opening': opening }"
+    aria-hidden="true"
+  >
+    <svg
+      class="lock-door-vector"
+      viewBox="0 0 180 160"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <defs>
+        <linearGradient
+          id="lock-door-fill"
+          x1="54"
+          y1="20"
+          x2="126"
+          y2="140"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop
+            stop-color="var(--brand)"
+            stop-opacity=".2"
+          />
+          <stop
+            offset="1"
+            stop-color="var(--brand)"
+            stop-opacity=".06"
+          />
+        </linearGradient>
+        <linearGradient
+          id="lock-door-edge"
+          x1="55"
+          y1="80"
+          x2="125"
+          y2="80"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop
+            stop-color="var(--brand)"
+            stop-opacity=".9"
+          />
+          <stop
+            offset="1"
+            stop-color="var(--brand-strong)"
+          />
+        </linearGradient>
+      </defs>
+      <ellipse
+        cx="89"
+        cy="148"
+        rx="58"
+        ry="6"
+        fill="var(--ink)"
+        fill-opacity=".08"
+      />
+      <path
+        class="lock-door-frame"
+        d="M47 142V22C47 17.6 50.6 14 55 14H125C129.4 14 133 17.6 133 22V142"
+        stroke="var(--brand)"
+        stroke-opacity=".35"
+        stroke-width="3"
+      />
+      <g class="lock-door-leaf">
+        <rect
+          x="55"
+          y="20"
+          width="72"
+          height="122"
+          rx="4"
+          fill="url(#lock-door-fill)"
+          stroke="url(#lock-door-edge)"
+          stroke-width="2.5"
+        />
+        <rect
+          x="64"
+          y="29"
+          width="54"
+          height="46"
+          rx="3"
+          stroke="var(--brand)"
+          stroke-opacity=".42"
+          stroke-width="1.5"
+        />
+        <rect
+          x="64"
+          y="82"
+          width="54"
+          height="50"
+          rx="3"
+          stroke="var(--brand)"
+          stroke-opacity=".42"
+          stroke-width="1.5"
+        />
+        <path
+          d="M62 36V47M62 115V126"
+          stroke="var(--brand-strong)"
+          stroke-width="2"
+          stroke-linecap="round"
+        />
+        <circle
+          cx="111"
+          cy="80"
+          r="3.5"
+          fill="var(--brand-strong)"
+        />
+        <g class="lock-door-lock">
+          <rect
+            x="78"
+            y="92"
+            width="22"
+            height="19"
+            rx="5"
+            fill="var(--brand-strong)"
+          />
+          <path
+            class="lock-door-shackle"
+            d="M82 92V87.5C82 83.9 85.1 81 89 81C92.9 81 96 83.9 96 87.5V92"
+            stroke="var(--brand-strong)"
+            stroke-width="4"
+            stroke-linecap="round"
+          />
+          <circle
+            cx="89"
+            cy="100"
+            r="2"
+            fill="var(--surface)"
+          />
+          <path
+            d="M89 101.5V105"
+            stroke="var(--surface)"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+        </g>
+      </g>
+    </svg>
+  </div>
+</template>

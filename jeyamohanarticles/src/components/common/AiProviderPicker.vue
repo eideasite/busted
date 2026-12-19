@@ -38,7 +38,7 @@ onMounted(() => dialog.value?.showModal())
     </h2>
     <p>{{ description }}</p>
     <div class="ai-provider-picker-options">
-      <button
+      <v-btn
         v-for="(provider, index) in providers"
         :key="provider.name"
         class="button button-secondary ai-hover-button"
@@ -47,14 +47,14 @@ onMounted(() => dialog.value?.showModal())
         @click="emit('select', provider)"
       >
         {{ provider.name }}
-      </button>
+      </v-btn>
     </div>
-    <button
+    <v-btn
       class="text-button ai-provider-picker-cancel"
       type="button"
       @click="emit('cancel')"
     >
       {{ cancelLabel }}
-    </button>
+    </v-btn>
   </dialog>
 </template>

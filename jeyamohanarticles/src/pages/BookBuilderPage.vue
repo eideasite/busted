@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, BookOpen, Download, Eye, FilePlus2, Search, X } fro
 import { useWorkspace } from '../stores/workspace.js'
 import { createBookPdf, inspectPdfFile } from '../services/bookPdfExport.js'
 import { richTextToPlainText } from '../utils/richText.js'
+import { getAppLanguage } from '../utils/languages.js'
 import { translate } from '../i18n.js'
 
 const { workspace, posts, language } = useWorkspace()
@@ -114,7 +115,7 @@ function clearPreview() {
 function formatDate(value) {
   const date = new Date(value || '')
   if (!Number.isFinite(date.getTime())) return t('Date unavailable')
-  return new Intl.DateTimeFormat(language.value === 'ta' ? 'ta-IN' : 'en-GB', {
+  return new Intl.DateTimeFormat(getAppLanguage(language.value).locale, {
     dateStyle: 'medium',
   }).format(date)
 }
@@ -312,54 +313,55 @@ onBeforeUnmount(() => {
       />
     </header>
 
-    <section class="surface-card book-details-card book-wave-in book-wave-step-1">
+    <v-card
+      class="book-details-card book-wave-in book-wave-step-1"
+      variant="outlined"
+    >
       <h2>{{ t('Book details') }}</h2>
       <div class="book-details-grid">
-        <label class="book-field">
-          <span>{{ t('Book title') }}</span>
-          <input
-            v-model="bookTitle"
-            type="text"
-            maxlength="160"
-            :placeholder="t('My Book')"
-          >
-        </label>
-        <label class="book-field">
-          <span>{{ t('Author') }}</span>
-          <input
-            v-model="bookAuthor"
-            type="text"
-            maxlength="120"
-            :placeholder="t('Author name')"
-          >
-        </label>
+        <v-text-field
+          v-model="bookTitle"
+          :label="t('Book title')"
+          :placeholder="t('My Book')"
+          maxlength="160"
+          hide-details="auto"
+        />
+        <v-text-field
+          v-model="bookAuthor"
+          :label="t('Author')"
+          :placeholder="t('Author name')"
+          maxlength="120"
+          hide-details="auto"
+        />
       </div>
-      <label class="book-option">
-        <input
-          v-model="includeContents"
-          type="checkbox"
-        >
-        <span>{{ t('Add a table of contents') }}</span>
-      </label>
+      <v-checkbox
+        v-model="includeContents"
+        :label="t('Add a table of contents')"
+        density="compact"
+        hide-details
+      />
       <p class="book-local-note">
         {{ t('A5 portrait · files are read only after you select them · nothing is uploaded or saved to the app automatically.') }}
       </p>
-    </section>
+    </v-card>
 
-    <section class="surface-card book-selection-card book-wave-in book-wave-step-2">
+    <v-card
+      class="book-selection-card book-wave-in book-wave-step-2"
+      variant="outlined"
+    >
       <div class="book-section-heading">
         <div>
           <h2>{{ t('Choose your content') }} <span class="count-badge">{{ selectedCount }}</span></h2>
           <p>{{ t('All non-empty saved articles and posts are selected oldest-first. Uncheck items to customize; added PDF files are included automatically.') }}</p>
         </div>
         <div class="book-selection-actions">
-          <button
-            class="button button-secondary"
-            type="button"
+          <v-btn
+            color="primary"
+            variant="outlined"
             @click="fileInput?.click()"
           >
             <FilePlus2 :size="17" />{{ t('Add PDF files') }}
-          </button>
+          </v-btn>
           <input
             ref="fileInput"
             class="visually-hidden"
@@ -372,34 +374,37 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="book-content-tools">
-        <label class="book-search">
-          <Search
-            :size="17"
-            aria-hidden="true"
-          />
-          <input
-            v-model="searchQuery"
-            type="search"
-            :placeholder="t('Search articles, posts, and files')"
-          >
-        </label>
+        <v-text-field
+          v-model="searchQuery"
+          :label="t('Search articles, posts, and files')"
+          variant="outlined"
+          density="compact"
+          clearable
+          hide-details
+          class="book-search-field"
+        >
+          <template #prepend-inner>
+            <Search
+              :size="17"
+              aria-hidden="true"
+            />
+          </template>
+        </v-text-field>
         <div class="book-inline-actions">
-          <button
-            class="text-button"
-            type="button"
+          <v-btn
+            variant="text"
             :disabled="!filteredItems.length"
             @click="selectAllVisible"
           >
             {{ t('Select visible') }}
-          </button>
-          <button
-            class="text-button"
-            type="button"
+          </v-btn>
+          <v-btn
+            variant="text"
             :disabled="!selectedCount"
             @click="clearSelection"
           >
             {{ t('Clear selection') }}
-          </button>
+          </v-btn>
         </div>
       </div>
 
@@ -430,91 +435,133 @@ onBeforeUnmount(() => {
           <span class="book-type-badge">{{ t(item.kind === 'pdf' ? 'PDF file' : item.kind === 'article' ? 'Article' : 'Post item') }}</span>
         </label>
       </div>
-    </section>
+    </v-card>
 
-    <section class="surface-card book-order-card book-wave-in book-wave-step-3">
+    <v-card
+      class="book-order-card book-wave-in book-wave-step-3"
+      variant="outlined"
+    >
       <div class="book-section-heading">
         <div>
           <h2>{{ t('Book order') }}</h2>
           <p>{{ t('Selected items appear here in their final order.') }}</p>
         </div>
       </div>
-      <ol
+      <div
         v-if="selectedItems.length"
-        class="book-order-list"
+        class="book-outline-v-table-wrap"
       >
-        <li
-          v-for="(item, index) in selectedItems"
-          :key="item.id"
+        <v-table
+          class="book-outline-v-table"
+          density="comfortable"
         >
-          <span class="book-order-number">{{ index + 1 }}</span>
-          <span class="book-order-title">
-            <strong>{{ item.title }}</strong>
-            <small>{{ t(item.kind === 'pdf' ? 'PDF file' : item.kind === 'article' ? 'Article' : 'Post item') }}</small>
-          </span>
-          <div class="book-order-actions">
-            <button
-              class="icon-button"
-              type="button"
-              :aria-label="t('Move up')"
-              :disabled="index === 0"
-              @click="moveItem(index, -1)"
+          <thead>
+            <tr>
+              <th scope="col">
+                {{ t('Order') }}
+              </th>
+              <th scope="col">
+                {{ t('Title') }}
+              </th>
+              <th scope="col">
+                {{ t('Type') }}
+              </th>
+              <th scope="col">
+                {{ t('Actions') }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="(item, index) in selectedItems"
+              :key="item.id"
             >
-              <ArrowUp :size="17" />
-            </button>
-            <button
-              class="icon-button"
-              type="button"
-              :aria-label="t('Move down')"
-              :disabled="index === selectedItems.length - 1"
-              @click="moveItem(index, 1)"
-            >
-              <ArrowDown :size="17" />
-            </button>
-            <button
-              class="icon-button"
-              type="button"
-              :aria-label="t('Remove from book')"
-              @click="removeItem(item)"
-            >
-              <X :size="17" />
-            </button>
-          </div>
-        </li>
-      </ol>
+              <td :data-label="t('Order')">
+                <span class="book-order-number">{{ index + 1 }}</span>
+              </td>
+              <td
+                class="book-outline-title-cell"
+                :data-label="t('Title')"
+              >
+                <strong>{{ item.title }}</strong>
+              </td>
+              <td :data-label="t('Type')">
+                <span class="book-type-badge">{{ t(item.kind === 'pdf' ? 'PDF file' : item.kind === 'article' ? 'Article' : 'Post item') }}</span>
+              </td>
+              <td
+                class="book-outline-actions-cell"
+                :data-label="t('Actions')"
+              >
+                <div class="book-order-actions">
+                  <v-btn
+                    icon
+                    size="small"
+                    variant="text"
+                    :aria-label="t('Move up')"
+                    :disabled="index === 0"
+                    @click="moveItem(index, -1)"
+                  >
+                    <ArrowUp :size="17" />
+                  </v-btn>
+                  <v-btn
+                    icon
+                    size="small"
+                    variant="text"
+                    :aria-label="t('Move down')"
+                    :disabled="index === selectedItems.length - 1"
+                    @click="moveItem(index, 1)"
+                  >
+                    <ArrowDown :size="17" />
+                  </v-btn>
+                  <v-btn
+                    icon
+                    size="small"
+                    color="error"
+                    variant="text"
+                    :aria-label="t('Remove from book')"
+                    @click="removeItem(item)"
+                  >
+                    <X :size="17" />
+                  </v-btn>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </v-table>
+      </div>
       <p
         v-else
         class="book-empty-list"
       >
         {{ t('Select at least one article, post, or PDF to begin.') }}
       </p>
-    </section>
+    </v-card>
 
     <aside
       class="book-fidelity-note book-wave-in book-wave-step-4"
       role="note"
     >
       <strong>{{ t('PDF appearance note') }}</strong>
-      <span>{{ t('Article and post pages are rendered to preserve Tamil and rich-text appearance; their text may not be selectable or searchable. Selected PDF pages are embedded locally. Large selections can take time and use browser memory; split a very large book if needed.') }}</span>
+      <span>{{ t('Article and post pages are rendered to preserve writing and reading clarity with rich text; their text may not be selectable or searchable. Selected PDF pages are embedded locally. Large selections can take time and use browser memory; split a very large book if needed.') }}</span>
     </aside>
 
     <div class="book-export-actions book-wave-in book-wave-step-5">
-      <button
-        class="button button-secondary"
-        type="button"
+      <v-btn
+        color="primary"
+        variant="outlined"
         :disabled="busy || !selectedCount"
         @click="togglePreview"
       >
         <Eye :size="17" />{{ previewOpen ? t('Hide preview') : t('Preview book PDF') }}
-      </button>
-      <button
-        class="button button-primary"
-        type="button"
+      </v-btn>
+      <v-btn
+        color="primary"
+        variant="flat"
         :disabled="busy || !selectedCount"
         @click="exportBook"
       >
         <Download :size="17" />{{ t('Download book PDF') }}
-      </button>
+      </v-btn>
     </div>
 
     <p
@@ -539,29 +586,29 @@ onBeforeUnmount(() => {
       {{ statusMessage }}
     </p>
 
-    <section
+    <v-card
       v-if="previewOpen && previewUrl"
-      class="surface-card book-preview-panel book-wave-in"
+      class="book-preview-panel book-wave-in"
+      variant="outlined"
     >
       <div class="book-preview-heading">
         <div>
           <h2>{{ t('Book PDF preview') }}</h2>
           <p>{{ previewPageCount }} {{ t('pages') }} · {{ bookTitle }}</p>
         </div>
-        <button
-          class="text-button"
-          type="button"
+        <v-btn
+          variant="text"
           @click="previewOpen = false"
         >
           {{ t('Close preview') }}
-        </button>
+        </v-btn>
       </div>
       <iframe
         :src="previewUrl"
         :title="t('Book PDF preview')"
         class="book-pdf-frame"
       />
-    </section>
+    </v-card>
   </main>
 </template>
 
@@ -632,32 +679,6 @@ onBeforeUnmount(() => {
   margin-top: 1rem;
 }
 
-.book-field {
-  display: grid;
-  gap: 0.4rem;
-  font-weight: 650;
-}
-
-.book-field input,
-.book-search input {
-  min-width: 0;
-  width: 100%;
-  border: 1px solid var(--border-color, #d6dde1);
-  border-radius: 0.7rem;
-  padding: 0.75rem 0.85rem;
-  color: var(--text-color, #20252b);
-  background: var(--surface-color, #fff);
-  font: inherit;
-}
-
-.book-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.6rem;
-  margin-top: 1rem;
-}
-
-.book-option input,
 .book-content-option > input {
   width: 1.1rem;
   height: 1.1rem;
@@ -685,16 +706,9 @@ onBeforeUnmount(() => {
   margin: 1.1rem 0 0.75rem;
 }
 
-.book-search {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
+.book-search-field {
   min-width: min(100%, 20rem);
-  color: var(--text-muted, #68727d);
-}
-
-.book-search input {
-  padding: 0.65rem 0.75rem;
+  flex: 1 1 20rem;
 }
 
 .book-inline-actions {
@@ -720,8 +734,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.book-content-option-copy,
-.book-order-title {
+.book-content-option-copy {
   display: grid;
   gap: 0.2rem;
   min-width: 0;
@@ -729,12 +742,11 @@ onBeforeUnmount(() => {
 }
 
 .book-content-option-copy strong,
-.book-order-title strong {
+.book-outline-title-cell strong {
   overflow-wrap: anywhere;
 }
 
-.book-content-option-copy small,
-.book-order-title small {
+.book-content-option-copy small {
   color: var(--text-muted, #68727d);
   font-size: 0.82rem;
 }
@@ -749,26 +761,57 @@ onBeforeUnmount(() => {
   font-size: 0.78rem;
 }
 
-.book-order-list {
-  display: grid;
-  gap: 0.5rem;
-  margin: 0.85rem 0 0;
-  padding: 0;
-  list-style: none;
+.book-outline-v-table-wrap {
+  margin-top: 0.85rem;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
 }
 
-.book-order-list li {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  min-width: 0;
-  padding: 0.7rem;
-  border: 1px solid var(--border-color, #e0e5e8);
+.book-outline-v-table {
+  overflow: hidden;
+  border: 1px solid var(--line);
   border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.book-outline-v-table :deep(table) {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.book-outline-v-table :deep(th),
+.book-outline-v-table :deep(td) {
+  padding: 0.7rem 0.85rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.book-outline-v-table :deep(th) {
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+}
+
+.book-outline-v-table :deep(tbody tr:last-child td) {
+  border-bottom: 0;
+}
+
+.book-outline-title-cell {
+  min-width: 12rem;
+  overflow-wrap: anywhere;
+}
+
+.book-outline-actions-cell {
+  width: 1%;
+  white-space: nowrap;
 }
 
 .book-order-actions {
   display: flex;
+  align-items: center;
   gap: 0.25rem;
 }
 
@@ -840,39 +883,124 @@ onBeforeUnmount(() => {
     flex-direction: column;
   }
 
-  .book-search {
+  .book-search-field {
     min-width: 0;
+    width: 100%;
   }
 
   .book-inline-actions {
-    justify-content: flex-start;
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-content: start;
   }
 
-  .book-selection-actions .button {
+  .book-inline-actions > :nth-child(n + 3) {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .book-selection-actions .v-btn {
     width: 100%;
     justify-content: center;
   }
 
-  .book-order-list li {
-    align-items: flex-start;
-    flex-wrap: wrap;
+  .book-selection-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .book-order-title {
-    flex-basis: calc(100% - 4.5rem);
+  .book-selection-actions > :nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+
+  .book-outline-v-table-wrap {
+    overflow: visible;
+    border: 0;
+  }
+
+  .book-outline-v-table {
+    overflow: visible;
+    border: 0;
+    background: transparent;
+  }
+
+  .book-outline-v-table :deep(.v-table__wrapper) {
+    overflow: visible;
+  }
+
+  .book-outline-v-table :deep(table),
+  .book-outline-v-table :deep(tbody) {
+    display: block;
+  }
+
+  .book-outline-v-table :deep(thead) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .book-outline-v-table :deep(tbody) {
+    display: grid;
+    gap: 0.55rem;
+  }
+
+  .book-outline-v-table :deep(tr) {
+    display: grid;
+    gap: 0.45rem;
+    padding: 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    background: var(--surface);
+  }
+
+  .book-outline-v-table :deep(td) {
+    display: grid;
+    width: auto;
+    min-width: 0;
+    grid-template-columns: 4.5rem minmax(0, 1fr);
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+  }
+
+  .book-outline-v-table :deep(td::before) {
+    color: var(--muted);
+    content: attr(data-label);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .book-outline-v-table .book-outline-actions-cell .book-order-actions {
+    display: grid;
+    grid-template-columns: repeat(2, 40px);
+  }
+
+  .book-order-actions > :nth-child(n + 3) {
+    grid-column: 1 / -1;
+    justify-self: start;
   }
 
   .book-order-actions {
-    width: 100%;
-    justify-content: flex-end;
+    align-items: start;
   }
 
   .book-export-actions {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .book-export-actions .button {
+  .book-export-actions > :nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+
+  .book-export-actions .v-btn {
     justify-content: center;
   }
 

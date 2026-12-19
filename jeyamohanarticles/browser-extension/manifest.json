@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Jeyamohan AI Prompt Handoff",
+  "name": "Writing and Reading Prompt Handoff",
   "version": "1.0.0",
-  "description": "Fills and submits a prompt opened from Jeyamohan Articles.",
+  "description": "Fills and submits a prompt opened from the Writing and Reading workspace.",
   "content_scripts": [
     {
       "matches": [

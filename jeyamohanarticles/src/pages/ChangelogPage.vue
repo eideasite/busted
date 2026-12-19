@@ -4,13 +4,28 @@ import { translate } from '../i18n.js'
 
 const { language } = useWorkspace()
 const t = (text) => translate(text, language.value)
+const formatDate = (value) => new Intl.DateTimeFormat(language.value, {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC',
+}).format(new Date(`${value}T12:00:00Z`))
 
 const updates = [
+  {
+    date: '2026-12-19',
+    title: 'System startup and workspace readiness',
+    items: [
+      'Startup now waits for saved articles and highlights before opening the workspace.',
+      'The four-second launch animation ends with All systems go after workspace data is ready.',
+      'Repaired corrupted symbols in the launch animation.',
+    ],
+  },
   {
     date: '2026-12-18',
     title: 'Navigation and scheduled refresh',
     items: [
-      'The Jeyamohan brand link opens Writer Profile and appears active on that page.',
+      'The Writing & Reading brand link opens Settings and appears active on that page.',
       'Added an accessible shimmer skeleton while switching between pages.',
       'Added opt-in 9:54 AM and PM device-local notifications that reload the app after five seconds while it is open. Save writing first; unsaved editor work may be lost.',
     ],
@@ -20,7 +35,7 @@ const updates = [
     title: 'Book Builder and device-aware navigation',
     items: [
       'Added an A5 book builder that preselects non-empty saved articles and posts oldest-first; users can reorder them, add selected PDFs, and preview or download a book with a cover, contents, author, running title, and page numbers.',
-      'Article and post pages are rendered for Tamil and rich-text visual fidelity; their text may not be selectable or searchable in the generated PDF.',
+      'Article and post pages are rendered to preserve writing and reading clarity with rich text; their text may not be selectable or searchable in the generated PDF.',
       'Navigation now switches between a compact mobile menu and a wide-screen sidebar based on viewport width, and keeps separate local Mobile and Web visit topics without an app-imposed expiry.',
     ],
   },
@@ -57,7 +72,7 @@ const updates = [
   <main class="page-wrap changelog-page">
     <div class="page-heading">
       <span class="eyebrow">{{ t('Changelog') }}</span>
-      <h1>{{ t('What’s new') }}</h1>
+      <h1>{{ t("What's new") }}</h1>
       <p>{{ t('A record of recent development updates in this workspace.') }}</p>
     </div>
 
@@ -72,7 +87,7 @@ const updates = [
             <time
               class="changelog-date"
               :datetime="update.date"
-            >{{ t('18 Dec 2026') }}</time>
+            >{{ formatDate(update.date) }}</time>
             <h2>{{ t(update.title) }}</h2>
           </div>
           <span class="local-badge">{{ t('Development update') }}</span>

@@ -1,6 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-labelledby="title">
-  <title id="title">Jeyamohan Articles</title>
-  <rect width="48" height="48" rx="13" fill="#17231c" />
-  <text x="24" y="30" fill="#fff" font-family="Noto Sans Tamil, Latha, system-ui, sans-serif" font-size="18" font-weight="700" text-anchor="middle">ஜெ</text>
-  <circle cx="38" cy="10" r="3" fill="#65d88f" />
+  <title id="title">Writing and Reading</title>
+  <circle cx="24" cy="24" r="24" fill="#7dd3fc" />
+  <g fill="none" stroke="#075985" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5">
+    <rect x="13" y="21" width="22" height="17" rx="3" />
+    <path d="M18 21v-5a6 6 0 0 1 12 0v5M24 27v5" />
+  </g>
 </svg>

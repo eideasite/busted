@@ -1,7 +1,9 @@
-﻿export function notifyAppError(message, title = 'Something went wrong') {
+import { userFacingError } from '../utils/userFacingError.js'
+
+export function notifyAppError(message, title = 'Something went wrong') {
   const detail = {
     title: String(title || 'Something went wrong').slice(0, 100),
-    message: String(message || 'An unexpected error occurred.').slice(0, 400),
+    message: userFacingError(message, 'An unexpected error occurred.'),
   }
-  window.dispatchEvent(new CustomEvent('jeyamohan:app-error', { detail }))
+  window.dispatchEvent(new CustomEvent('writing-reading:app-error', { detail }))
 }

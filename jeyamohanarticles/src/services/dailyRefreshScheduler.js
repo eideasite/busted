@@ -80,16 +80,16 @@ export function startDailyRefresh(notificationCopy = {}) {
     try {
       const copy = typeof notificationCopy === 'function' ? notificationCopy() : notificationCopy
       const notification = new NotificationApi(
-        copy.title || 'Jeyamohan Articles',
+        copy.title || 'Writing & Reading',
         { body: copy.body || 'Refreshing your writing space now.' },
       )
       notification.onclick = () => window.focus()
       reloadTimer = window.setTimeout(() => window.location.reload(), RELOAD_DELAY_MS)
     } catch {
-      window.dispatchEvent(new CustomEvent('jeyamohan:app-error', {
+      window.dispatchEvent(new CustomEvent('writing-reading:app-error', {
         detail: {
           title: 'Daily refresh unavailable',
-          message: 'DAILY_REFRESH_NOTIFICATION_FAILED',
+          message: 'The scheduled refresh could not start. Reopen the app and try again.',
         },
       }))
     }

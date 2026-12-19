@@ -76,7 +76,7 @@ export async function openAiProviderTabs(text, providers = AI_PROVIDERS, image =
     try {
       const providerUrl = new URL(provider.url)
       const handoff = JSON.stringify({ version: 1, prompt: text, image })
-      providerUrl.hash = new URLSearchParams({ jeyamohan_payload: handoff }).toString()
+      providerUrl.hash = new URLSearchParams({ writing_reading_payload: handoff }).toString()
       const tab = window.open(providerUrl.toString(), '_blank')
       if (tab) {
         tab.opener = null

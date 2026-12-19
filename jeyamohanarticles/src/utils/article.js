@@ -57,6 +57,6 @@ export const getArticleExcerpt = (body = '', limit = 170) => {
 
 export const makeSafeFilename = (title = '') => {
   const normalizedTitle = typeof title === 'string' ? title.trim() : ''
-  return (normalizedTitle || 'என்-கட்டுரை').replace(/[\\/:*?"<>|]/gu, '-').slice(0, 80)
+  return (normalizedTitle || 'article').replace(/[\\/:*?"<>|]/gu, '-').slice(0, 80)
 }
 

@@ -42,7 +42,7 @@ test('selected post ZIPs use date folders and can be restored', async () => {
     }])
 
     assert.equal(downloads.length, 1)
-    assert.match(downloads[0].filename, /^jeyamohan-posts_.*_part-001\.zip$/)
+    assert.match(downloads[0].filename, /^writing-reading-posts_.*_part-001\.zip$/)
     const zip = await JSZip.loadAsync(downloads[0].blob)
     assert.ok(zip.file('posts/2026/03/04/20260304T050607Z-post-123.json'))
 
@@ -68,7 +68,7 @@ test('archive import rejects unrelated ZIP formats', async () => {
   const zip = new JSZip()
   zip.file('manifest.json', JSON.stringify({ format: 'unrelated', version: 1 }))
   const blob = await zip.generateAsync({ type: 'blob' })
-  await assert.rejects(readBackupArchive(blob), /not a supported Jeyamohan backup/)
+  await assert.rejects(readBackupArchive(blob), /not a supported Writing & Reading backup/)
 })
 
 test('archive import accepts legacy post format names', async () => {

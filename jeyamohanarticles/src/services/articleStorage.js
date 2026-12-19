@@ -1,10 +1,10 @@
 import { createArticle } from '../utils/article.js'
+import { sanitizeProfileName, sanitizeProfileText } from '../utils/privacy.js'
 
 export const WORKSPACE_KEY = 'jeyamohan-articles-workspace-v1'
 const LEGACY_DRAFT_KEY = 'ezhuthu-draft-v1'
 const WORKSPACE_RECOVERY_KEY = 'jeyamohan-articles-workspace-recovery-v1'
-const DEFAULT_PROFILE_NAME = 'Jeyamohan'
-const LEGACY_DEFAULT_PROFILE_NAMES = new Set(['ஜெயமோகன்', 'ஜெய஺eோகன்'])
+const DEFAULT_PROFILE_NAME = 'Writer'
 let lastObservedWorkspaceRaw
 let workspaceBaselineLoaded = false
 let workspaceWriteConflict = false
@@ -12,7 +12,7 @@ let workspaceRecoveryCopySaved = false
 let workspaceRecoveryBlocked = false
 
 const defaultWorkspace = () => ({
-  profile: { name: '\u0b9c\u0bc6\u0baf\u0bbae\u0bcb\u0b95\u0ba9\u0bcd', bio: '', avatar: '\u270d\ufe0f' },
+  profile: { name: DEFAULT_PROFILE_NAME, bio: '', avatar: '\u270d\ufe0f' },
   articles: [createArticle()],
 })
 
@@ -23,8 +23,8 @@ function normalizeProfile(value, defaults) {
   const profile = isRecord(value) ? value : {}
   const name = typeof profile.name === 'string' ? profile.name : defaults.name
   return {
-    name: LEGACY_DEFAULT_PROFILE_NAMES.has(name) ? defaults.name : name,
-    bio: typeof profile.bio === 'string' ? profile.bio : '',
+    name: sanitizeProfileName(name) || defaults.name,
+    bio: sanitizeProfileText(profile.bio),
     avatar: typeof profile.avatar === 'string' && profile.avatar ? profile.avatar : defaults.avatar,
   }
 }

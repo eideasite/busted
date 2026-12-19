@@ -18,9 +18,9 @@
   --editor-text: #292929;
   --app-font-scale: 1;
   --app-display-scale: 1;
-  --app-font-family: 'Inter', 'Noto Sans Tamil', 'Latha', 'Nirmala UI', system-ui, sans-serif;
-  --app-serif-font-family: 'Times New Roman', 'Noto Sans Tamil', 'Latha', 'Nirmala UI', serif;
-  --app-sans-font-family: system-ui, 'Noto Sans Tamil', 'Latha', 'Nirmala UI', sans-serif;
+  --app-font-family: 'Inter', system-ui, sans-serif;
+  --app-serif-font-family: 'Times New Roman', serif;
+  --app-sans-font-family: system-ui, sans-serif;
   --app-fixed-font-family: Consolas, 'Courier New', monospace;
   --app-min-font-size: 0px;
   font-family: var(--app-font-family);
@@ -49,4 +49,45 @@
   --focus-ring: color-mix(in srgb, var(--brand) 30%, transparent);
   --text-subtle: #b4c2b9;
   --editor-text: #e5eee8;
+}
+
+:root[data-theme='dark-blue'],
+:root[data-theme='dark-purple'] {
+  color-scheme: dark;
+  --ink: #e9eefb;
+  --muted: #aeb9d0;
+  --line: #3d4b68;
+  --line-hover: #91b2ff;
+  --surface-selected: rgba(115, 154, 255, .16);
+  --brand-contrast: #0b1020;
+  --text-subtle: #bcc8df;
+  --editor-text: #e7edff;
+}
+
+:root[data-theme='dark-blue'] {
+  --page-bg: #0b1020;
+  --surface: #141d33;
+  --surface-muted: #1b2741;
+  --brand: #86aaff;
+  --brand-strong: #a9c2ff;
+  --brand-soft: rgba(92, 137, 239, .17);
+  --focus-ring: rgba(134, 170, 255, .36);
+}
+
+:root[data-theme='dark-purple'] {
+  --ink: #f0eaff;
+  --muted: #c0b4d7;
+  --line: #514568;
+  --line-hover: #cfb7ff;
+  --page-bg: #110d1f;
+  --surface: #1c1730;
+  --surface-muted: #28203f;
+  --surface-selected: rgba(177, 137, 255, .17);
+  --brand: #c2a4ff;
+  --brand-strong: #ddcaff;
+  --brand-soft: rgba(177, 137, 255, .17);
+  --brand-contrast: #21163c;
+  --focus-ring: rgba(194, 164, 255, .36);
+  --text-subtle: #d1c5e7;
+  --editor-text: #f0eaff;
 }

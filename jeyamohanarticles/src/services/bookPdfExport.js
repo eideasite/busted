@@ -8,7 +8,7 @@ const CONTENT_MARGIN_BOTTOM = 38
 
 const EXPORT_STYLES = `
   * { box-sizing: border-box; }
-  body { margin: 0; color: #20252b; font-family: Georgia, "Noto Serif Tamil", "Latha", serif; font-size: 11pt; line-height: 1.65; }
+  body { margin: 0; color: #20252b; font-family: Georgia, serif; font-size: 11pt; line-height: 1.65; }
   .book-export-document { width: 120mm; margin: 0 auto; overflow-wrap: anywhere; }
   .book-export-document h1 { margin: 0 0 8mm; font-size: 21pt; line-height: 1.25; }
   .book-export-document h2 { margin: 7mm 0 3mm; font-size: 15pt; line-height: 1.3; }
@@ -155,7 +155,7 @@ async function embedCanvasText(pdfDocument, text, { align = 'left' } = {}) {
   if (!context) throw new Error('The browser could not prepare the book header/footer.')
   context.clearRect(0, 0, canvas.width, canvas.height)
   context.fillStyle = '#4b5563'
-  context.font = '32px "Noto Serif Tamil", "Latha", Georgia, serif'
+  context.font = '32px Georgia, serif'
   context.textBaseline = 'middle'
   context.textAlign = align
   context.fillText(text, align === 'right' ? canvas.width : 0, canvas.height / 2, canvas.width)

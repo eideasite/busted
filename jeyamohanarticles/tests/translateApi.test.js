@@ -51,7 +51,7 @@ test('forwards the full text through Google without exposing its key', async (t)
       json: async () => ({
         data: {
           translations: [{
-            translatedText: 'முதல் பத்தி.\n\nஇரண்டாவது &amp; பத்தி.',
+            translatedText: '\u0bae\u0bc1\u0ba4\u0bb2\u0bcd \u0baa\u0ba4\u0bcd\u0ba4\u0bbf.\n\n\u0b87\u0bb0\u0ba3\u0bcd\u0b9f\u0bbe\u0bb5\u0ba4\u0bc1 &amp; \u0baa\u0ba4\u0bcd\u0ba4\u0bbf.',
             detectedSourceLanguage: 'en',
           }],
         },
@@ -70,7 +70,7 @@ test('forwards the full text through Google without exposing its key', async (t)
     format: 'text',
   })
   assert.deepEqual(response.body, {
-    translation: 'முதல் பத்தி.\n\nஇரண்டாவது & பத்தி.',
+    translation: '\u0bae\u0bc1\u0ba4\u0bb2\u0bcd \u0baa\u0ba4\u0bcd\u0ba4\u0bbf.\n\n\u0b87\u0bb0\u0ba3\u0bcd\u0b9f\u0bbe\u0bb5\u0ba4\u0bc1 & \u0baa\u0ba4\u0bcd\u0ba4\u0bbf.',
     engine: 'Google',
     sourceLanguage: 'en',
     targetLanguage: 'ta',

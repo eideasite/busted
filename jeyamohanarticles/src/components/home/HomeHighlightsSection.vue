@@ -36,7 +36,7 @@ function openHighlight(articleId) {
       :key="collection.id"
       class="surface-card highlight-collection-card"
     >
-      <button
+      <v-btn
         class="highlight-collection-preview"
         type="button"
         :aria-label="`${t('Preview')}: ${collection.title}`"
@@ -67,15 +67,15 @@ function openHighlight(articleId) {
           :size="17"
           aria-hidden="true"
         />
-      </button>
-      <button
+      </v-btn>
+      <v-btn
         class="text-button highlight-card-edit"
         type="button"
         @click="emit('edit-collection', collection)"
       >
         {{ t('Edit') }}
-      </button>
-      <button
+      </v-btn>
+      <v-btn
         v-for="highlight in collection.articleHighlights || []"
         :key="highlight.id"
         class="highlight-quote"
@@ -83,7 +83,7 @@ function openHighlight(articleId) {
         @click="openHighlight(highlight.articleId)"
       >
         <span>{{ highlight.text }}</span><small>{{ highlight.articleTitle }}</small>
-      </button>
+      </v-btn>
     </article>
     <p
       v-if="!collections.length"
@@ -91,12 +91,12 @@ function openHighlight(articleId) {
     >
       {{ t('Add photos to create your first highlight.') }}
     </p>
-    <button
+    <v-btn
       class="button button-secondary highlight-manager-trigger"
       type="button"
       @click="emit('open-manager')"
     >
       {{ t(collections.length ? 'Edit highlights' : 'Create your first highlight') }}
-    </button>
+    </v-btn>
   </section>
 </template>

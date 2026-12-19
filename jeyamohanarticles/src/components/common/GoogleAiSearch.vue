@@ -118,7 +118,7 @@ function submitSearch() {
       :placeholder="props.label"
       :disabled="searching"
     >
-    <button
+    <v-btn
       v-if="query"
       class="search-query-action"
       type="button"
@@ -131,8 +131,8 @@ function submitSearch() {
         :size="17"
         aria-hidden="true"
       />
-    </button>
-    <button
+    </v-btn>
+    <v-btn
       class="search-query-action search-edit-action"
       type="button"
       :aria-label="props.editLabel"
@@ -144,8 +144,8 @@ function submitSearch() {
         :size="16"
         aria-hidden="true"
       />
-    </button>
-    <button
+    </v-btn>
+    <v-btn
       class="search-submit ai-hover-button"
       type="submit"
       :disabled="searching || !query.trim()"
@@ -157,7 +157,7 @@ function submitSearch() {
       <template v-else>
         {{ props.submitLabel }}
       </template>
-    </button>
+    </v-btn>
     <span
       v-if="searchError || searchStatus"
       class="header-search-message"

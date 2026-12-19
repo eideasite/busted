@@ -13,7 +13,7 @@ test('sends the entire post to Google and returns its translation', async (t) =>
     return {
       ok: true,
       json: async () => ({
-        translation: 'முழு இடுகை.\nஇரண்டாவது வரி.',
+        translation: '\u0bae\u0bc1\u0bb4\u0bc1 \u0b87\u0b9f\u0bc1\u0b95\u0bc8.\n\u0b87\u0bb0\u0ba3\u0bcd\u0b9f\u0bbe\u0bb5\u0ba4\u0bc1 \u0bb5\u0bb0\u0bbf.',
         engine: 'Google',
         targetLanguage: 'ta',
       }),
@@ -27,15 +27,16 @@ test('sends the entire post to Google and returns its translation', async (t) =>
   assert.equal(JSON.parse(request.options.body).text, postText)
   assert.equal(JSON.parse(request.options.body).targetLanguage, 'ta')
   assert.deepEqual(result, {
-    translation: 'முழு இடுகை.\nஇரண்டாவது வரி.',
+    translation: '\u0bae\u0bc1\u0bb4\u0bc1 \u0b87\u0b9f\u0bc1\u0b95\u0bc8.\n\u0b87\u0bb0\u0ba3\u0bcd\u0b9f\u0bbe\u0bb5\u0ba4\u0bc1 \u0bb5\u0bb0\u0bbf.',
     engine: 'Google',
     targetLanguage: 'ta',
   })
 })
 
-test('falls back to MyMemory and chooses English for Tamil source text', async (t) => {
+test('tries open translation first, then falls back to MyMemory for Tamil text', async (t) => {
   t.after(() => { globalThis.fetch = originalFetch })
   const requests = []
+  const providerUpdates = []
   globalThis.fetch = async (url) => {
     requests.push(new URL(url, 'https://app.example'))
     if (url === '/api/translate') {
@@ -50,11 +51,19 @@ test('falls back to MyMemory and chooses English for Tamil source text', async (
     }
   }
 
-  const result = await translatePostText('எழுத்து')
+  const sourceText = '\u0b8e\u0bb4\u0bc1\u0ba4\u0bcd\u0ba4\u0bc1'
+  const result = await translatePostText(sourceText, undefined, {
+    onStatus: (status) => providerUpdates.push(status),
+  })
+  const myMemoryRequest = requests.find((request) => request.hostname === 'api.mymemory.translated.net')
 
+  assert.ok(requests.slice(1, 3).every((request) => request.pathname === '/translate'))
   assert.equal(requests[0].pathname, '/api/translate')
-  assert.equal(requests[1].searchParams.get('q'), 'எழுத்து')
-  assert.equal(requests[1].searchParams.get('langpair'), 'ta|en')
+  assert.equal(myMemoryRequest.searchParams.get('q'), sourceText)
+  assert.equal(myMemoryRequest.searchParams.get('langpair'), 'ta|en')
+  assert.deepEqual(providerUpdates.map(({ stage }) => stage), [1, 2, 3])
+  assert.match(providerUpdates[1].message, /Google unavailable.*gear 2\/3/)
+  assert.match(providerUpdates[2].message, /Open-source translator unavailable.*gear 3\/3/)
   assert.deepEqual(result, {
     translation: 'Writing',
     engine: 'MyMemory',
@@ -85,7 +94,7 @@ test('reports both provider failures instead of returning empty text', async (t)
 
   await assert.rejects(
     translatePostText('A post'),
-    /Google Translate failed: Google is unavailable\. MyMemory fallback failed: MyMemory returned 503\./,
+    /Primary translation failed: Google is unavailable\. Open-source fallback failed:.*MyMemory fallback failed: MyMemory returned 503\./,
   )
 })
 
@@ -98,7 +107,7 @@ test('preserves spaces between MyMemory chunks', async (t) => {
     }
 
     const requestUrl = new URL(url)
-    requestedParts.push(requestUrl.searchParams.get('q'))
+    if (requestUrl.hostname === 'api.mymemory.translated.net') requestedParts.push(requestUrl.searchParams.get('q'))
     return {
       ok: true,
       json: async () => ({

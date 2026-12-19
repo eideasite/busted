@@ -1,6 +1,7 @@
 import process from 'node:process'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig, loadEnv } from 'vite'
+import vuetify from 'vite-plugin-vuetify'
 
 function localTranslationApi() {
   const registerHandler = (server) => {
@@ -28,7 +29,7 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    plugins: [vue(), localTranslationApi()],
+    plugins: [vue(), vuetify({ autoImport: true }), localTranslationApi()],
     server: {
       host: '127.0.0.1',
       port: 5173,

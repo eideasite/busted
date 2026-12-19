@@ -29,7 +29,7 @@ test('AI tab launch hands off the exact prompt in a URL fragment and copies once
 
   assert.deepEqual(result, { opened: 1, total: 1, copied: true, imageIncluded: false })
   assert.equal(new URL(openedUrls[0]).origin, 'https://gemini.google.com')
-  const payload = JSON.parse(new URLSearchParams(new URL(openedUrls[0]).hash.slice(1)).get('jeyamohan_payload'))
+  const payload = JSON.parse(new URLSearchParams(new URL(openedUrls[0]).hash.slice(1)).get('writing_reading_payload'))
   assert.deepEqual(payload, { version: 1, prompt, image: null })
   assert.deepEqual(copiedText, [prompt])
 })

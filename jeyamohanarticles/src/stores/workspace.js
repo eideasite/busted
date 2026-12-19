@@ -16,12 +16,16 @@ import {
 import { loadHighlights, saveHighlights } from '../services/highlightStorage.js'
 import { createArticle } from '../utils/article.js'
 import { notifyAppError } from '../services/errorNotifications.js'
+import { APP_LANGUAGES } from '../utils/languages.js'
+import { sanitizeProfileName, sanitizeProfileText } from '../utils/privacy.js'
+import { APP_THEME_OPTIONS } from '../utils/themes.js'
 
 const THEME_STORAGE_KEY = 'jeyamohan-articles-theme-v1'
 const ACCENT_COLOR_STORAGE_KEY = 'jeyamohan-articles-accent-color-v1'
 const LANGUAGE_STORAGE_KEY = 'jeyamohan-articles-language-v1'
 const BACKGROUND_MUSIC_VOLUME_STORAGE_KEY = 'jeyamohan-articles-background-music-volume-v1'
 const SESSION_KEY = 'jeyamohan-articles-local-session-v1'
+const WORKSPACE_SAVE_DEBOUNCE_MS = 250
 const CUSTOM_ACCENT_COLOR_PATTERN = /^#[\da-f]{6}$/i
 export const PROFILE_COLOR_OPTIONS = [
   { value: 'blue', label: 'Blue', light: '#1559c4', dark: '#8bb7ff' },
@@ -112,24 +116,33 @@ function loadSessionStatus() {
 
 const workspace = ref(loadWorkspace())
 const posts = ref(loadPosts())
-const highlights = ref(loadHighlights())
+const highlights = ref([])
+const highlightsReady = loadHighlights().then((storedHighlights) => {
+  highlights.value = storedHighlights
+})
 const bookmarkedIds = ref(loadBookmarkedArticleIds())
 const shortcutIds = ref(loadHomeShortcutArticleIds())
 const saveStatus = ref('saving')
-const theme = ref(readPreference(THEME_STORAGE_KEY, ['light', 'dark'], 'light'))
+const theme = ref(readPreference(THEME_STORAGE_KEY, APP_THEME_OPTIONS.map(({ value }) => value), 'light'))
 const accentColor = ref(readAccentColor())
-const language = ref(readPreference(LANGUAGE_STORAGE_KEY, ['en', 'ta'], 'en'))
+const language = ref(readPreference(LANGUAGE_STORAGE_KEY, APP_LANGUAGES.map(({ code }) => code), 'en'))
 const backgroundMusicVolume = ref(readBackgroundMusicVolume())
 const sessionStatus = ref(loadSessionStatus())
 const recoveryState = getWorkspaceRecoveryState()
 let workspaceSaveErrorNotified = false
+let workspaceSaveTimer = null
 const postsReady = loadStoredPosts().then((storedPosts) => {
   posts.value = storedPosts
 })
+const workspaceReady = Promise.all([postsReady, highlightsReady])
 
-watch(workspace, (value) => {
-  saveStatus.value = 'saving'
-  const saved = saveWorkspace(value)
+function persistWorkspace() {
+  if (workspaceSaveTimer !== null) {
+    window.clearTimeout(workspaceSaveTimer)
+    workspaceSaveTimer = null
+  }
+
+  const saved = saveWorkspace(workspace.value)
   saveStatus.value = saved ? 'saved' : hasWorkspaceWriteConflict() ? 'conflict' : 'error'
   if (!saved && !workspaceSaveErrorNotified) {
     notifyAppError('Could not save this workspace in this browser.')
@@ -137,11 +150,15 @@ watch(workspace, (value) => {
   } else if (saved) {
     workspaceSaveErrorNotified = false
   }
+}
+
+watch(workspace, () => {
+  saveStatus.value = 'saving'
+  if (workspaceSaveTimer !== null) window.clearTimeout(workspaceSaveTimer)
+  workspaceSaveTimer = window.setTimeout(persistWorkspace, WORKSPACE_SAVE_DEBOUNCE_MS)
 }, { deep: true, immediate: true, flush: 'sync' })
 
-window.addEventListener('pagehide', () => {
-  saveWorkspace(workspace.value)
-})
+window.addEventListener('pagehide', persistWorkspace)
 window.addEventListener('storage', (event) => {
   if (event.key === WORKSPACE_KEY && event.newValue !== event.oldValue) saveStatus.value = 'conflict'
 })
@@ -269,11 +286,18 @@ async function mergeBackupSnapshot(snapshot) {
   const importedProfile = snapshot.state?.profile
   const hasValidProfile = importedProfile && typeof importedProfile.name === 'string'
     && typeof importedProfile.bio === 'string' && typeof importedProfile.avatar === 'string'
-  const currentProfileIsDefault = workspace.value.profile.name === 'Jeyamohan'
+  const safeImportedProfile = hasValidProfile
+    ? {
+      ...importedProfile,
+      name: sanitizeProfileName(importedProfile.name),
+      bio: sanitizeProfileText(importedProfile.bio),
+    }
+    : null
+  const currentProfileIsDefault = workspace.value.profile.name === 'Writer'
     && !workspace.value.profile.bio && workspace.value.profile.avatar === '✍️'
   const nextWorkspace = {
     ...workspace.value,
-    profile: currentProfileIsDefault && hasValidProfile ? importedProfile : workspace.value.profile,
+    profile: currentProfileIsDefault && safeImportedProfile ? safeImportedProfile : workspace.value.profile,
     articles: [...workspace.value.articles, ...newArticles],
   }
   const profileChanged = nextWorkspace.profile !== workspace.value.profile
@@ -291,13 +315,14 @@ async function mergeBackupSnapshot(snapshot) {
     throw new Error('Could not save imported posts in browser storage. Articles may already be merged; retrying this ZIP will skip duplicates.')
   }
 
+  await highlightsReady
   const highlightIds = new Set(highlights.value.map((item) => item.id))
   const newHighlights = snapshot.highlights.filter((item) => (
     isValidImportedHighlight(item)
     && !highlightIds.has(item.id) && highlightIds.add(item.id)
   ))
   const nextHighlights = [...newHighlights, ...highlights.value]
-  if (newHighlights.length && !saveHighlights(nextHighlights)) {
+  if (newHighlights.length && !await saveHighlights(nextHighlights)) {
     throw new Error('Could not save imported highlights. Articles or posts may already be merged; retrying this ZIP will skip duplicates.')
   }
 
@@ -370,8 +395,9 @@ function toggleShortcut(articleId) {
   return updateArticleIds(shortcutIds, saveHomeShortcutArticleIds, next)
 }
 
-function saveHighlightCollections(next) {
-  if (!saveHighlights(next)) {
+async function saveHighlightCollections(next) {
+  await highlightsReady
+  if (!await saveHighlights(next)) {
     notifyAppError('Could not save highlights in this browser.')
     return false
   }
@@ -396,6 +422,8 @@ export function useWorkspace() {
     workspace,
     posts,
     highlights,
+    highlightsReady,
+    workspaceReady,
     bookmarkedIds,
     shortcutIds,
     saveStatus,

@@ -1,3 +1,5 @@
+import { sanitizeProfileName, sanitizeProfileText } from '../utils/privacy.js'
+
 export const PROFILE_HISTORY_KEY = 'jeyamohan-profile-history-v1'
 
 const PROFILE_FIELDS = new Set(['name', 'bio', 'avatar'])
@@ -38,7 +40,29 @@ export function loadProfileHistory() {
   if (!Array.isArray(history) || !history.every(isValidEntry)) {
     throw new Error('PROFILE_HISTORY_CORRUPT')
   }
-  return history
+  const sanitizedHistory = history.map((entry) => ({
+    ...entry,
+    changes: entry.changes.map((change) => change.field === 'name'
+      ? {
+        ...change,
+        before: sanitizeProfileName(change.before),
+        after: sanitizeProfileName(change.after),
+      }
+      : change.field === 'bio'
+        ? {
+          ...change,
+          before: sanitizeProfileText(change.before),
+          after: sanitizeProfileText(change.after),
+        }
+      : change).filter((change) => change.before !== change.after),
+  })).filter((entry) => entry.changes.length)
+  try {
+    const sanitizedRaw = JSON.stringify(sanitizedHistory)
+    if (sanitizedRaw !== raw) localStorage.setItem(PROFILE_HISTORY_KEY, sanitizedRaw)
+  } catch {
+    // The sanitized view remains private even if the browser cannot update its stored copy.
+  }
+  return sanitizedHistory
 }
 
 export function appendProfileHistoryEntry(entry) {

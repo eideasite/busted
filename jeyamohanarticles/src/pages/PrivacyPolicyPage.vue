@@ -1,5 +1,5 @@
 <script setup>
-import { FileText, Mail, Phone } from 'lucide-vue-next'
+import { FileText } from 'lucide-vue-next'
 
 const effectiveDate = '2026-11-19'
 
@@ -30,30 +30,16 @@ const contents = [
         />
       </h1>
       <p class="privacy-policy-intro">
-        This policy explains what Jeyamohan Articles stores in your browser, what happens when you choose an external service, and the controls available to you.
+        This policy explains what Writing & Reading stores in your browser, what happens when you choose an external service, and the controls available to you.
       </p>
     </header>
 
     <section
       class="surface-card privacy-policy-contact"
-      aria-label="Policy owner and contact details"
+      aria-label="Policy details"
     >
       <p><strong>Effective date:</strong> <time :datetime="effectiveDate">November 19, 2026</time></p>
-      <p><strong>Maintained by:</strong> Jeyamohan Manoharan</p>
-      <p>
-        <strong>Email:</strong>
-        <a href="mailto:jeyamohan98@gmail.com"><Mail
-          :size="15"
-          aria-hidden="true"
-        /> jeyamohan98@gmail.com</a>
-      </p>
-      <p>
-        <strong>Phone:</strong>
-        <a href="tel:+94754977449"><Phone
-          :size="15"
-          aria-hidden="true"
-        /> +94 754 977 449</a>
-      </p>
+      <p><strong>Maintained by:</strong> Writing & Reading</p>
     </section>
 
     <nav
@@ -74,7 +60,7 @@ const contents = [
     <div class="privacy-policy-content">
       <section id="overview">
         <h2>1. Overview and scope</h2>
-        <p>Jeyamohan Articles is a browser-based writing workspace maintained by Jeyamohan Manoharan (“we,” “us,” or “our”). The app has no user account system or cloud synchronization, and no advertising or analytics service is configured. Articles, drafts, posts, and images you create are saved in the browser on your device. If you choose Translate, the post text is sent to the translation service described below and is not saved to your workspace account.</p>
+        <p>Writing & Reading is a browser-based writing workspace. The app has no user account system or cloud synchronization, and no advertising or analytics service is configured. Articles, drafts, posts, and images you create are saved in the browser on your device. If you choose Translate, the post text is sent to the translation service described below and is not saved to your workspace account.</p>
         <blockquote class="privacy-policy-quote">
           Writing stays in your device’s browser unless you choose a feature that sends it to another service, such as Translate or an AI provider.
         </blockquote>
@@ -112,7 +98,7 @@ const contents = [
           <li><strong>Global Google Search:</strong> when you submit a query, it is sent to Google. The dropdown lets you choose regular Google Search or Google Search AI Mode.</li>
           <li><strong>Gemini, ChatGPT, and Meta AI:</strong> when you submit a prompt using Multi-AI Search, the selected provider tabs receive that prompt. If you attach an image, it is resized and included in the handoff. The app also copies the prompt text to your clipboard when browser permissions allow; clipboard copying does not include the image.</li>
           <li><strong>Optional browser helper:</strong> if installed, the helper reads the JSON handoff passed to the provider page, fills the provider’s composer, attaches the image when the page supports it, and submits. Without the helper, the prompt is copied and the image remains in the app for you to attach manually. Review the extension’s permissions and remove it from your browser if you do not want this behavior.</li>
-          <li><strong>Post translation:</strong> when you choose Translate, the full post text is sent to the app’s translation endpoint, which forwards it to Google Cloud Translation. If that service is unavailable, the browser uses the third-party MyMemory translation service as a fallback. The translated text is shown in the app. Google and MyMemory may process submitted text under their own privacy policies and service limits.</li>
+          <li><strong>Post translation:</strong> when you choose Translate, the full post text is sent to the app’s translation endpoint, which may send it to Google Cloud Translation. If unavailable, the app tries community-hosted LibreTranslate mirrors and then MyMemory. Each service may process submitted text under its own privacy policy and availability limits.</li>
           <li><strong>Connection speed test:</strong> when you start the test, the app requests small and approximately 2 MB download samples from Cloudflare to measure latency and download speed. The request does not include article or post text.</li>
           <li>
             <strong>Backups and exports:</strong> backup files and book PDFs are generated and downloaded in your browser. The Book Builder reads PDF files only after you select them; it does not upload those files. Depending on what you export, files may contain:
@@ -158,7 +144,7 @@ const contents = [
       <section id="rights">
         <h2>7. Your choices and privacy rights</h2>
         <p>You choose whether to use external search, AI, speed-test, and contact features. You can avoid sending a query or prompt, use the app without the optional helper, remove local content, or clear browser storage. You can also manage clipboard, pop-up, and extension permissions through your browser.</p>
-        <p>Privacy rights depend on where you live and the applicable law. Because the app does not maintain a server-side account or writing database, we generally cannot retrieve or erase content stored only in your browser. For a policy question or a request related to information we may handle as the site maintainer, contact us below.</p>
+        <p>Privacy rights depend on where you live and the applicable law. Because the app does not maintain a server-side account or writing database, we generally cannot retrieve or erase content stored only in your browser. For a policy question, use the project website linked at the bottom of the app.</p>
       </section>
 
       <section id="children">
@@ -173,16 +159,16 @@ const contents = [
 
       <section id="project-note">
         <h2>10. About this project</h2>
-        <p><strong>Creator’s original writing (rewritten for clarity):</strong></p>
+        <p><strong>About the workspace:</strong></p>
         <blockquote class="privacy-policy-quote privacy-policy-original-quote">
-          Frameworks are vast networks across the world, connected through satellites, Starlink, and advanced wireless technologies. In the modern world, powerful systems and engineering mechanisms work across multiple layers and dimensions to connect devices globally. One person’s ideas, writing, name, dedication, and hard work can provide a canvas for turning visions into reality and reaching people worldwide.
+          Writing and reading can turn ideas into useful work. Clear systems, thoughtful engineering, and steady effort help people share knowledge across distances.
         </blockquote>
-        <p>This rewrite preserves the creator’s ideas in clear US English and uses general engineering terminology without claiming compliance with a specific UK standard. The app’s actual data and network practices are described in the sections above.</p>
+        <p>The app’s data and network practices are described in the sections above.</p>
       </section>
 
       <section id="contact">
         <h2>11. Contact</h2>
-        <p>For questions about this policy or the app’s privacy practices, contact Jeyamohan Manoharan at <a href="mailto:jeyamohan98@gmail.com">jeyamohan98@gmail.com</a> or call <a href="tel:+94754977449">+94 754 977 449</a>.</p>
+        <p>For questions about this policy, use the project website linked at the bottom of the app.</p>
       </section>
     </div>
   </article>

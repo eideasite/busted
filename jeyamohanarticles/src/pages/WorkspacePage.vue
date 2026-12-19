@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Clock3,
   Copy,
+  Cog,
   ExternalLink,
   FilePlus2,
   Maximize2,
@@ -63,6 +64,9 @@ import ReadAloudControls from '../components/common/ReadAloudControls.vue'
 import ProfileAvatar from '../components/common/ProfileAvatar.vue'
 import { AI_PROVIDERS, openAiProviderTabs } from '../services/aiSearch.js'
 import { translatePostText } from '../services/wordTranslation.js'
+import { APP_LANGUAGES, getAppLanguage, getTranslationLanguage } from '../utils/languages.js'
+import { APP_THEME_OPTIONS } from '../utils/themes.js'
+import { sanitizeProfileName, sanitizeProfileText } from '../utils/privacy.js'
 import { summarizeLocally } from '../services/localSummarizer.js'
 import {
   appendProfileHistoryEntry,
@@ -70,6 +74,7 @@ import {
   loadProfileHistory,
 } from '../services/profileHistoryStorage.js'
 import { loadDeviceVisitHistory } from '../services/deviceVisitHistory.js'
+import { userFacingError } from '../utils/userFacingError.js'
 import {
   isBackgroundMusicPlaying,
   setBackgroundMusicVolume,
@@ -88,6 +93,7 @@ const {
   workspace,
   posts,
   highlights,
+  highlightsReady,
   bookmarkedIds,
   shortcutIds,
   language,
@@ -137,6 +143,7 @@ const postEditImage = ref(null)
 const activePostText = computed(() => editingPost.value ? postEditText.value : postText.value)
 const activePostImage = computed(() => editingPost.value ? postEditImage.value : postImage.value)
 const postSaving = ref(false)
+const POST_LOADING_DURATION_MS = 3000
 const postDialogOpen = ref(false)
 const postTextArea = ref(null)
 const emojiPickerOpen = ref(false)
@@ -201,7 +208,7 @@ try {
 try {
   dailyRefreshEnabled.value = isDailyRefreshEnabled()
 } catch (error) {
-  dailyRefreshError.value = error instanceof Error ? error.message : 'DAILY_REFRESH_SETTINGS_READ_FAILED'
+  dailyRefreshError.value = userFacingError(error, 'Could not read the refresh setting. Try again.')
 }
 const externalAiPrompt = ref('')
 const externalAiImage = ref(null)
@@ -220,36 +227,42 @@ const oneHandSide = ref(initialOneHandPreferences.side)
 const visualKeyboardInset = ref(0)
 const oneHandStyle = computed(() => ({ '--keyboard-inset': `${visualKeyboardInset.value}px` }))
 const avatarOptions = [
-  { value: '✍️', background: '#e5e9f2' },
-  { value: '🦌', background: '#d2f3eb' },
-  { value: '🦊', background: '#fff0a8' },
-  { value: '🦖', background: '#dcebe5' },
-  { value: '🐘', background: '#ffd0d5' },
-  { value: '🦜', background: '#ffe1d8' },
-  { value: '🐒', background: '#fff0a8' },
-  { value: '🐼', background: '#dfb1ee' },
-  { value: '🐧', background: '#f4c7bc' },
-  { value: '🦄', background: '#3972ec' },
-  { value: '🐇', background: '#10bed0' },
-  { value: '🦙', background: '#e3e3e3' },
-  { value: '🏀', background: '#b7e9ef' },
-  { value: '🚲', background: '#4685ed' },
-  { value: '🐦', background: '#c9cce7' },
-  { value: '🧀', background: '#a773ec' },
-  { value: '🏈', background: '#dbea82' },
-  { value: '🍣', background: '#0bc3aa' },
-  { value: '🕶️', background: '#f2b8c8' },
-  { value: '🎧', background: '#36c6d5' },
-  { value: '⌚', background: '#ff7138' },
-  { value: '💿', background: '#12152a' },
-  { value: '🥑', background: '#b76bc8' },
-  { value: '🎵', background: '#fff' },
-  { value: '🍦', background: '#f5b3c2' },
-  { value: '💎', background: '#56c3ed' },
-  { value: '🍉', background: '#04a88e' },
-  { value: '🏠', background: '#ffd400' },
-  { value: '🎼', background: '#a879ed' },
-  { value: '🧩', background: '#4387ec' },
+  { value: String.fromCodePoint(0x270d, 0xfe0f), background: '#e5e9f2' },
+  { value: String.fromCodePoint(0x1f98c), background: '#d2f3eb' },
+  { value: String.fromCodePoint(0x1f98a), background: '#fff0a8' },
+  { value: String.fromCodePoint(0x1f996), background: '#dcebe5' },
+  { value: String.fromCodePoint(0x1f418), background: '#ffd0d5' },
+  { value: String.fromCodePoint(0x1f99c), background: '#ffe1d8' },
+  { value: String.fromCodePoint(0x1f412), background: '#fff0a8' },
+  { value: String.fromCodePoint(0x1f43c), background: '#dfb1ee' },
+  { value: String.fromCodePoint(0x1f427), background: '#f4c7bc' },
+  { value: String.fromCodePoint(0x1f984), background: '#3972ec' },
+  { value: String.fromCodePoint(0x1f407), background: '#10bed0' },
+  { value: String.fromCodePoint(0x1f999), background: '#e3e3e3' },
+  { value: String.fromCodePoint(0x1f3c0), background: '#b7e9ef' },
+  { value: String.fromCodePoint(0x1f6b2), background: '#4685ed' },
+  { value: String.fromCodePoint(0x1f426), background: '#c9cce7' },
+  { value: String.fromCodePoint(0x1f9c0), background: '#a773ec' },
+  { value: String.fromCodePoint(0x1f3c8), background: '#dbea82' },
+  { value: String.fromCodePoint(0x1f363), background: '#0bc3aa' },
+  { value: String.fromCodePoint(0x1f576, 0xfe0f), background: '#f2b8c8' },
+  { value: String.fromCodePoint(0x1f3a7), background: '#36c6d5' },
+  { value: String.fromCodePoint(0x231a), background: '#ff7138' },
+  { value: String.fromCodePoint(0x1f4bf), background: '#12152a' },
+  { value: String.fromCodePoint(0x1f951), background: '#b76bc8' },
+  { value: String.fromCodePoint(0x1f3b5), background: '#fff' },
+  { value: String.fromCodePoint(0x1f366), background: '#f5b3c2' },
+  { value: String.fromCodePoint(0x1f48e), background: '#56c3ed' },
+  { value: String.fromCodePoint(0x1f349), background: '#04a88e' },
+  { value: String.fromCodePoint(0x1f3e0), background: '#ffd400' },
+  { value: String.fromCodePoint(0x1f3bc), background: '#a879ed' },
+  { value: String.fromCodePoint(0x1f9e9), background: '#4387ec' },
+  { value: String.fromCodePoint(0x1f7e6), background: '#dceaff' },
+  { value: String.fromCodePoint(0x1f7e9), background: '#d8f4e2' },
+  { value: String.fromCodePoint(0x1f7e8), background: '#fff1bf' },
+  { value: String.fromCodePoint(0x1f7e5), background: '#ffe0e0' },
+  { value: String.fromCodePoint(0x1f9e2), background: '#d9ebff' },
+  { value: String.fromCodePoint(0x1f455), background: '#e8e2f6' },
 ]
 const customAccentColor = computed({
   get: () => /^#[\da-f]{6}$/i.test(accentColor.value) ? accentColor.value : '#f5b400',
@@ -258,12 +271,12 @@ const customAccentColor = computed({
 const desktopShortcutInstalled = ref(window.matchMedia('(display-mode: standalone)').matches)
 let installPromptEvent = null
 const fontFamilyOptions = [
-  { value: 'inter', label: 'Inter', css: "'Inter', 'Noto Sans Tamil', 'Latha', 'Nirmala UI', system-ui, sans-serif" },
-  { value: 'system-ui', label: 'System UI', css: "system-ui, 'Noto Sans Tamil', 'Latha', 'Nirmala UI', sans-serif" },
-  { value: 'open-sans', label: 'Open Sans', css: "'Open Sans', 'Noto Sans Tamil', 'Latha', 'Nirmala UI', sans-serif" },
-  { value: 'arial', label: 'Arial', css: "Arial, 'Noto Sans Tamil', 'Latha', 'Nirmala UI', sans-serif" },
-  { value: 'times-new-roman', label: 'Times New Roman', css: "'Times New Roman', 'Noto Sans Tamil', 'Latha', 'Nirmala UI', serif" },
-  { value: 'georgia', label: 'Georgia', css: "Georgia, 'Noto Sans Tamil', 'Latha', 'Nirmala UI', serif" },
+  { value: 'inter', label: 'Inter', css: "'Inter', system-ui, sans-serif" },
+  { value: 'system-ui', label: 'System UI', css: 'system-ui, sans-serif' },
+  { value: 'open-sans', label: 'Open Sans', css: "'Open Sans', system-ui, sans-serif" },
+  { value: 'arial', label: 'Arial', css: 'Arial, sans-serif' },
+  { value: 'times-new-roman', label: 'Times New Roman', css: "'Times New Roman', serif" },
+  { value: 'georgia', label: 'Georgia', css: 'Georgia, serif' },
   { value: 'consolas', label: 'Consolas', css: "Consolas, 'Courier New', monospace" },
   { value: 'system-monospace', label: 'System monospace', css: "ui-monospace, SFMono-Regular, Consolas, monospace" },
 ]
@@ -486,7 +499,7 @@ const visibleArticles = computed(() => {
 })
 const articleBodyText = computed(() => getArticleExcerpt(currentArticle.value?.body || '', 240))
 const wordCount = computed(() => getWordCount(currentArticle.value?.body || ''))
-const dateLocale = computed(() => language.value === 'ta' ? 'ta-IN' : 'en-GB')
+const dateLocale = computed(() => getAppLanguage(language.value).locale)
 const t = (text) => translate(text, language.value)
 const readAloudLabels = computed(() => ({
   readAloud: t('Read aloud'),
@@ -504,7 +517,7 @@ const readAloudLabels = computed(() => ({
   unsupported: t('Text-to-speech is not supported by this browser.'),
   failed: t('Read aloud could not continue. Try another voice or restart playback.'),
 }))
-const profileName = computed(() => workspace.value.profile.name || 'Jeyamohan')
+const profileName = computed(() => workspace.value.profile.name || 'Writer')
 const filteredProfileHistory = computed(() => filterProfileHistory(profileHistory.value, {
   search: profileHistorySearch.value,
   field: profileHistoryField.value,
@@ -656,7 +669,7 @@ async function handleExternalAiImage(event) {
     return
   }
   if (file.size > 10 * 1024 * 1024) {
-    externalAiImageError.value = 'Choose an image smaller than 10 MB.'
+    externalAiImageError.value = 'Choose an image that is 10 MB or smaller.'
     return
   }
   try {
@@ -778,19 +791,27 @@ async function translatePost(post) {
     [post.id]: { translation: '', engine: '', loading: true },
   }
   try {
-    const result = await translatePostText(post.text)
+    const result = await translatePostText(post.text, getTranslationLanguage(language.value), {
+      onStatus: (status) => {
+        postTranslations.value = {
+          ...postTranslations.value,
+          [post.id]: {
+            ...postTranslations.value[post.id],
+            ...status,
+            loading: true,
+          },
+        }
+      },
+    })
     postTranslations.value = {
       ...postTranslations.value,
       [post.id]: { ...result, loading: false },
     }
-    if (result.engine === 'MyMemory') {
-      showMessage(t('Google Translate was unavailable; used the MyMemory fallback.'), 'warning')
-    }
-  } catch {
+  } catch (error) {
     const remainingTranslations = { ...postTranslations.value }
     delete remainingTranslations[post.id]
     postTranslations.value = remainingTranslations
-    showMessage(t('Could not translate this post. Check the connection and provider setup, then try again.'), 'error')
+    showMessage(t(userFacingError(error, 'Translation is temporarily unavailable. Please try again later.')), 'error')
   } finally {
     translatingPostIds.value = translatingPostIds.value.filter((id) => id !== post.id)
   }
@@ -831,6 +852,7 @@ async function savePostSummaryAsPost() {
   if (!postSummary.value || savingPostSummary.value) return
   savingPostSummary.value = true
   try {
+    await new Promise((resolve) => window.setTimeout(resolve, POST_LOADING_DURATION_MS))
     if (!await createPost({ text: postSummary.value, image: null, syncStatus: 'local-only' })) {
       showMessage(t('Could not save this summary as a post.'), 'error')
       return
@@ -873,13 +895,13 @@ async function toggleDailyRefresh() {
     }
 
     await enableDailyRefresh(() => ({
-      title: t('Jeyamohan Articles'),
+      title: t('Writing & Reading'),
       body: t('The scheduled writing-space refresh is starting now.'),
     }))
     dailyRefreshEnabled.value = true
     showMessage(t('Daily refresh enabled for 9:54 AM and PM.'))
   } catch (error) {
-    dailyRefreshError.value = error instanceof Error ? error.message : 'DAILY_REFRESH_SETTINGS_SAVE_FAILED'
+    dailyRefreshError.value = userFacingError(error, 'Could not save the refresh setting in this browser.')
     showMessage(t(dailyRefreshError.value), 'error')
   } finally {
     dailyRefreshBusy.value = false
@@ -983,12 +1005,15 @@ async function insertPostEmoji(emoji) {
 }
 
 function updateProfile() {
-  const name = profileForm.value.name.trim()
+  const enteredName = profileForm.value.name.trim()
+  const name = sanitizeProfileName(enteredName)
+  const bio = sanitizeProfileText(profileForm.value.bio)
   if (!name) {
     showMessage('Enter a profile name before saving.', 'warning')
     return
   }
-  const nextProfile = { ...profileForm.value, name }
+  const nextProfile = { ...profileForm.value, name, bio }
+  profileForm.value = nextProfile
   const changes = ['name', 'bio', 'avatar']
     .filter((field) => savedProfileSnapshot.value[field] !== nextProfile[field])
     .map((field) => ({
@@ -1072,6 +1097,7 @@ async function submitPost() {
   if (editingPost.value) {
     postSaving.value = true
     try {
+      await new Promise((resolve) => window.setTimeout(resolve, POST_LOADING_DURATION_MS))
       const saved = await persistPostChanges(editingPost.value.id, {
         text: postEditText.value,
         image: postEditImage.value,
@@ -1097,6 +1123,7 @@ async function submitPost() {
   const savedOffline = !navigator.onLine
   postSaving.value = true
   try {
+    await new Promise((resolve) => window.setTimeout(resolve, POST_LOADING_DURATION_MS))
     if (!await createPost({
       text: submittedText,
       image: submittedImage,
@@ -1131,7 +1158,7 @@ function toggleDictation() {
   }
   try {
     const activeRecognition = new SpeechRecognition()
-    activeRecognition.lang = language.value === 'ta' ? 'ta-IN' : (navigator.language || 'en-US')
+    activeRecognition.lang = getAppLanguage(language.value).locale || navigator.language || 'en-US'
     activeRecognition.continuous = true
     activeRecognition.interimResults = false
     activeRecognition.onresult = (event) => {
@@ -1397,7 +1424,8 @@ function applyFormat(command, value = null) {
   if (editorElement.value && currentArticle.value) commitBody({ currentTarget: editorElement.value })
 }
 
-function saveHighlight() {
+async function saveHighlight() {
+  await highlightsReady
   const text = highlightText.value.trim()
   if (!text || !currentArticle.value) return
   const collection = highlightedCollection.value
@@ -1418,7 +1446,7 @@ function saveHighlight() {
   const next = highlights.value.map((item) => item.id === collection.id
     ? { ...item, articleHighlights: [...(item.articleHighlights || []), entry], updatedAt: new Date().toISOString() }
     : item)
-  if (saveHighlightCollections(next)) {
+  if (await saveHighlightCollections(next)) {
     highlightText.value = ''
     showMessage('Highlight saved.')
   }
@@ -1551,7 +1579,8 @@ function removeHighlightPhoto(imageId) {
   }
 }
 
-function saveHighlightCollection() {
+async function saveHighlightCollection() {
+  await highlightsReady
   const draft = highlightDraft.value
   if (!draft) return
   const title = draft.title.trim()
@@ -1569,7 +1598,7 @@ function saveHighlightCollection() {
   const next = exists
     ? highlights.value.map((item) => item.id === collection.id ? collection : item)
     : [collection, ...highlights.value]
-  if (saveHighlightCollections(next)) {
+  if (await saveHighlightCollections(next)) {
     selectedCollectionId.value = collection.id
     highlightDraft.value = null
     highlightManagerView.value = 'closed'
@@ -1649,7 +1678,7 @@ function speakSample() {
   }
   window.speechSynthesis.cancel()
   const utterance = new SpeechSynthesisUtterance('This is a sample of text to speech.')
-  utterance.lang = language.value === 'ta' ? 'ta-IN' : 'en-US'
+  utterance.lang = getAppLanguage(language.value).locale
   window.speechSynthesis.speak(utterance)
 }
 
@@ -1710,7 +1739,7 @@ onBeforeUnmount(() => {
           </h1>
           <p>{{ t('Capture a quick thought or continue shaping your next article.') }}</p>
         </div>
-        <button
+        <v-btn
           class="home-welcome-minimize"
           type="button"
           :aria-label="t('Minimize welcome message')"
@@ -1723,10 +1752,10 @@ onBeforeUnmount(() => {
             :size="19"
             aria-hidden="true"
           />
-        </button>
+        </v-btn>
       </div>
     </section>
-    <button
+    <v-btn
       v-if="homeWelcomeCollapsed"
       class="home-welcome-toggle"
       type="button"
@@ -1740,9 +1769,9 @@ onBeforeUnmount(() => {
         :size="19"
         aria-hidden="true"
       />
-    </button>
+    </v-btn>
     <section class="home-profile-card surface-card">
-      <button
+      <v-btn
         class="home-profile-trigger"
         type="button"
         @click="go('profile')"
@@ -1750,7 +1779,7 @@ onBeforeUnmount(() => {
         <ProfileAvatar :profile="workspace.profile" />
         <span class="home-profile-copy"><strong>{{ profileName }}</strong><small>Profile account</small></span>
         <ChevronRight :size="18" />
-      </button>
+      </v-btn>
     </section>
     <section
       class="composer-card surface-card"
@@ -1761,30 +1790,30 @@ onBeforeUnmount(() => {
           :profile="workspace.profile"
           size="small"
         />
-        <button
+        <v-btn
           class="composer-open-button"
           type="button"
           :aria-label="t('Write a post')"
           @click="openPostDialog()"
         >
           {{ composerPlaceholder }}
-        </button>
+        </v-btn>
       </div>
       <div class="composer-actions">
-        <button
+        <v-btn
           class="text-button"
           type="button"
           @click="openPostDialog()"
         >
           <ImagePlus :size="17" /> {{ t('Photo') }}
-        </button>
-        <button
+        </v-btn>
+        <v-btn
           class="text-button"
           type="button"
           @click="addArticle"
         >
           <FilePlus2 :size="17" /> {{ t('Write article') }}
-        </button>
+        </v-btn>
       </div>
     </section>
 
@@ -1802,14 +1831,14 @@ onBeforeUnmount(() => {
     <section class="content-section home-posts-section">
       <div class="section-title-row">
         <h2>{{ t('Recent Posts') }} <span class="count-badge">{{ sortedPosts.length }}</span></h2>
-        <button
+        <v-btn
           v-if="numberedPosts.length > 3"
           class="text-button"
           type="button"
           @click="showAllPosts = !showAllPosts"
         >
           {{ t(showAllPosts ? 'Show Less' : 'See More') }}
-        </button>
+        </v-btn>
       </div>
       <div
         v-if="!sortedPosts.length"
@@ -1818,13 +1847,13 @@ onBeforeUnmount(() => {
         <p class="empty-state">
           {{ t('No posts yet. Write something to get started.') }}
         </p>
-        <button
+        <v-btn
           class="text-button home-empty-action"
           type="button"
           @click="openPostDialog()"
         >
           {{ t('Start writing a post') }} <ChevronRight :size="16" />
-        </button>
+        </v-btn>
       </div>
       <article
         v-for="{ post, postNumber } in visiblePosts"
@@ -1840,7 +1869,7 @@ onBeforeUnmount(() => {
             <div><strong>{{ profileName }}</strong><small>{{ formatDate(post.createdAt, { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23' }, dateLocale) }} · {{ t(post.syncStatus === 'pending' ? 'Sync pending' : 'Local post') }} <span class="home-post-number-chip">{{ postNumber }}</span></small></div>
           </div>
           <div class="post-card-actions">
-            <button
+            <v-btn
               class="icon-button post-copy-button"
               type="button"
               :aria-label="t('Copy post')"
@@ -1848,8 +1877,8 @@ onBeforeUnmount(() => {
               @click="copyPost(post)"
             >
               <Copy :size="17" />
-            </button>
-            <button
+            </v-btn>
+            <v-btn
               class="icon-button post-translate-button"
               type="button"
               :disabled="!post.text || translatingPostIds.includes(post.id)"
@@ -1858,8 +1887,8 @@ onBeforeUnmount(() => {
               @click="translatePost(post)"
             >
               <Languages :size="18" />
-            </button>
-            <button
+            </v-btn>
+            <v-btn
               class="icon-button post-edit-button"
               type="button"
               :aria-label="t('Edit post')"
@@ -1870,7 +1899,7 @@ onBeforeUnmount(() => {
                 :size="18"
                 aria-hidden="true"
               />
-            </button>
+            </v-btn>
           </div>
         </div>
         <p
@@ -1885,7 +1914,13 @@ onBeforeUnmount(() => {
           role="status"
           aria-live="polite"
         >
-          {{ t('Translating...') }}
+          <Cog
+            class="translation-provider-gear"
+            :class="{ 'is-fallback-gear': postTranslations[post.id]?.stage > 1 }"
+            :size="16"
+            aria-hidden="true"
+          />
+          {{ t(postTranslations[post.id]?.message || 'Translating...') }}
         </p>
         <p
           v-else-if="postTranslations[post.id]?.translation"
@@ -1906,29 +1941,29 @@ onBeforeUnmount(() => {
 
     <section class="content-section home-articles-section">
       <div class="section-title-row">
-        <h2>{{ t('Articles') }}</h2><button
+        <h2>{{ t('Articles') }}</h2><v-btn
           class="text-button"
           type="button"
           @click="go('articles')"
         >
           {{ t('See More') }} <ChevronRight :size="16" />
-        </button>
+        </v-btn>
       </div>
       <article
         v-for="article in activeArticles.slice(0, 4)"
         :key="article.id"
         class="article-row surface-card"
       >
-        <button
+        <v-btn
           class="article-row-main"
           type="button"
           @click="openArticle(article)"
         >
           <strong>{{ getArticleTitle(article) }}</strong>
           <small>{{ article.status }} · {{ getArticleExcerpt(article.body) || 'No article text yet.' }}</small>
-        </button>
+        </v-btn>
         <div class="article-row-actions">
-          <button
+          <v-btn
             class="icon-button"
             type="button"
             :aria-label="t(bookmarkedIds.includes(article.id) ? 'Remove bookmark' : 'Bookmark article')"
@@ -1939,8 +1974,8 @@ onBeforeUnmount(() => {
               :size="17"
               :fill="bookmarkedIds.includes(article.id) ? 'currentColor' : 'none'"
             />
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             class="icon-button"
             type="button"
             :aria-label="t(shortcutIds.includes(article.id) ? 'Remove from Home Shortcuts' : 'Add to Home Shortcuts')"
@@ -1951,8 +1986,8 @@ onBeforeUnmount(() => {
               :size="17"
               :fill="shortcutIds.includes(article.id) ? 'currentColor' : 'none'"
             />
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             class="icon-button"
             type="button"
             :aria-label="t(article.pinned ? 'Unpin article' : 'Pin article')"
@@ -1963,8 +1998,8 @@ onBeforeUnmount(() => {
               :size="17"
               :fill="article.pinned ? 'currentColor' : 'none'"
             />
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             class="icon-button"
             type="button"
             :aria-label="t('Archive article')"
@@ -1972,7 +2007,7 @@ onBeforeUnmount(() => {
             @click="changePost(article.id, 'archive')"
           >
             <Archive :size="17" />
-          </button>
+          </v-btn>
         </div>
       </article>
       <p
@@ -1981,14 +2016,14 @@ onBeforeUnmount(() => {
       >
         {{ t('No articles yet') }}
       </p>
-      <button
+      <v-btn
         v-if="!activeArticles.length"
         class="text-button home-empty-action"
         type="button"
         @click="addArticle"
       >
         {{ t('Start writing an article') }} <ChevronRight :size="16" />
-      </button>
+      </v-btn>
     </section>
 
     <section class="content-section home-shortcuts-section">
@@ -2000,21 +2035,21 @@ onBeforeUnmount(() => {
         :key="article.id"
         class="article-row surface-card"
       >
-        <button
+        <v-btn
           class="article-row-main"
           type="button"
           @click="openArticle(article)"
         >
           <strong>{{ getArticleTitle(article) }}</strong><small>{{ getArticleExcerpt(article.body) || 'No article text yet.' }}</small>
-        </button>
-        <button
+        </v-btn>
+        <v-btn
           class="icon-button"
           type="button"
           aria-label="Remove from Home Shortcuts"
           @click="toggleShortcut(article.id)"
         >
           <X :size="17" />
-        </button>
+        </v-btn>
       </article>
       <p
         v-if="!shortcutArticles.length"
@@ -2022,14 +2057,14 @@ onBeforeUnmount(() => {
       >
         {{ t('Add an article to Home Shortcuts from the Articles page.') }}
       </p>
-      <button
+      <v-btn
         v-if="!shortcutArticles.length"
         class="text-button home-empty-action"
         type="button"
         @click="go('articles')"
       >
         {{ t('Browse articles') }} <ChevronRight :size="16" />
-      </button>
+      </v-btn>
     </section>
 
     <HomeHighlightsSection
@@ -2049,7 +2084,7 @@ onBeforeUnmount(() => {
     class="page-wrap narrow-page"
   >
     <div class="page-heading">
-      <span class="eyebrow">{{ t('Writer profile') }}</span><h1>{{ t('Customize profile') }}</h1><p>{{ t('Manage the name and introduction shown on your writing profile.') }}</p>
+      <span class="eyebrow">{{ t('Settings') }}</span><h1>{{ t('Writing and reading settings') }}</h1><p>{{ t('Manage how this workspace looks and works.') }}</p>
     </div>
     <section class="surface-card settings-card">
       <div class="settings-section-head">
@@ -2088,7 +2123,7 @@ onBeforeUnmount(() => {
           role="group"
           :aria-label="t('Profile color palette')"
         >
-          <button
+          <v-btn
             v-for="color in profileColorOptions"
             :key="color.value"
             class="profile-color-option"
@@ -2106,7 +2141,7 @@ onBeforeUnmount(() => {
                 aria-hidden="true"
               />
             </span>
-          </button>
+          </v-btn>
         </div>
         <label
           class="profile-color-option profile-custom-color-option"
@@ -2163,7 +2198,7 @@ onBeforeUnmount(() => {
             :aria-label="t(isBackgroundMusicPlaying ? 'Turn background music off' : 'Turn background music on')"
             @click="toggleBackgroundMusic"
           >
-            <span />
+            <span aria-hidden="true" />
           </button>
         </div>
         <label class="setting-row">
@@ -2185,7 +2220,10 @@ onBeforeUnmount(() => {
           </div>
         </label>
       </div>
-      <div class="profile-background-music profile-daily-refresh">
+      <div
+        id="daily-refresh-settings"
+        class="profile-background-music profile-daily-refresh"
+      >
         <div class="setting-subsection-heading profile-background-music-heading">
           <strong>
             <RefreshCw
@@ -2212,7 +2250,7 @@ onBeforeUnmount(() => {
             :aria-label="t(dailyRefreshEnabled ? 'Turn daily refresh off' : 'Turn daily refresh on')"
             @click="toggleDailyRefresh"
           >
-            <span />
+            <span aria-hidden="true" />
           </button>
         </div>
         <p
@@ -2226,13 +2264,14 @@ onBeforeUnmount(() => {
       <div class="profile-avatar-picker">
         <div class="setting-subsection-heading">
           <strong>{{ t('Pick an avatar') }}</strong>
+          <small>{{ t('Choose a color or emoji') }}</small>
         </div>
         <div
           class="profile-avatar-grid"
           role="group"
           :aria-label="t('Pick an avatar')"
         >
-          <button
+          <v-btn
             v-for="avatar in avatarOptions"
             :key="avatar.value"
             class="profile-avatar-option"
@@ -2250,7 +2289,7 @@ onBeforeUnmount(() => {
               :size="16"
               aria-hidden="true"
             />
-          </button>
+          </v-btn>
         </div>
       </div>
       <div class="profile-shortcut-row">
@@ -2267,16 +2306,16 @@ onBeforeUnmount(() => {
           :aria-label="t('Create desktop shortcut')"
           @click="createDesktopShortcut"
         >
-          <span />
+          <span aria-hidden="true" />
         </button>
       </div>
-      <button
+      <v-btn
         class="button button-primary"
         type="button"
         @click="updateProfile"
       >
         {{ t('Save profile and continue to editor') }}
-      </button>
+      </v-btn>
     </section>
     <section class="surface-card settings-card profile-history-card">
       <div class="profile-history-heading">
@@ -2433,18 +2472,25 @@ onBeforeUnmount(() => {
       <div class="setting-row">
         <div><strong>{{ t('Visibility') }}</strong><small>Private — articles stay in this browser.</small></div><span class="local-badge">Private</span>
       </div>
-      <label class="setting-row"><span><strong>{{ t('Language') }}</strong><small>Choose the language for app labels.</small></span><select
+      <label class="setting-row"><span><strong>{{ t('Language') }}</strong><small>Choose the target language for post translations.</small></span><select
         v-model="language"
         :aria-label="t('Choose language')"
-      ><option value="en">English</option><option value="ta">தமிழ்</option></select></label>
-      <div class="setting-row">
-        <div><strong>Appearance</strong><small>Choose a light or dark workspace.</small></div><button
-          class="button button-secondary"
-          type="button"
-          @click="theme = theme === 'dark' ? 'light' : 'dark'"
-        >
-          {{ theme === 'dark' ? 'Dark' : 'Light' }}
-        </button>
+      ><option
+        v-for="option in APP_LANGUAGES"
+        :key="option.code"
+        :value="option.code"
+      >{{ option.label }}</option></select></label>
+      <div class="setting-row appearance-setting-row">
+        <div><strong>Appearance</strong><small>Choose a classic light or dark color theme.</small></div>
+        <v-select
+          v-model="theme"
+          :items="APP_THEME_OPTIONS"
+          item-title="title"
+          item-value="value"
+          density="compact"
+          hide-details
+          aria-label="Appearance theme"
+        />
       </div>
       <details class="additional-settings">
         <summary>{{ t('App preferences and accessibility') }}</summary>
@@ -2626,31 +2672,31 @@ onBeforeUnmount(() => {
           type="checkbox"
         > {{ t('Reduce movement on the screen') }}</label>
         <div class="setting-row">
-          <span><strong>Text-to-speech</strong><small>Use a voice available in this browser.</small></span><button
+          <span><strong>Text-to-speech</strong><small>Use a voice available in this browser.</small></span><v-btn
             class="button button-secondary"
             type="button"
             @click="speakSample"
           >
             {{ t('Test text-to-speech') }}
-          </button>
+          </v-btn>
         </div>
         <p>Article drafts, posts, bookmarks, and profile settings are saved locally in this browser. Publishing and scheduling only update local status.</p>
       </details>
       <div class="session-actions">
-        <button
+        <v-btn
           class="button button-secondary"
           type="button"
           @click="setSessionStatus('locked')"
         >
           Lock writing space
-        </button>
-        <button
+        </v-btn>
+        <v-btn
           class="button button-secondary"
           type="button"
           @click="setSessionStatus('signed-out')"
         >
           Sign out locally
-        </button>
+        </v-btn>
       </div>
     </section>
     <section class="surface-card settings-card browser-storage-card">
@@ -2659,14 +2705,14 @@ onBeforeUnmount(() => {
           <h2>{{ t('Browser storage') }}</h2>
           <p>{{ t('Estimated storage for this site on this device. The browser controls the quota.') }}</p>
         </div>
-        <button
+        <v-btn
           class="button button-secondary"
           type="button"
           :disabled="browserStorageEstimate.status === 'loading'"
           @click="refreshBrowserStorageEstimate"
         >
           {{ t(browserStorageEstimate.status === 'loading' ? 'Checking...' : 'Refresh estimate') }}
-        </button>
+        </v-btn>
       </div>
       <div
         v-if="browserStorageEstimate.status === 'ready'"
@@ -2690,6 +2736,21 @@ onBeforeUnmount(() => {
         {{ t('This browser does not provide a storage estimate.') }}
       </p>
     </section>
+    <section class="surface-card settings-card">
+      <div class="browser-storage-heading">
+        <div>
+          <h2>{{ t('Changelog') }}</h2>
+          <p>{{ t('See recent updates to this writing and reading workspace.') }}</p>
+        </div>
+        <v-btn
+          class="button button-secondary"
+          type="button"
+          @click="go('changelog')"
+        >
+          {{ t('View updates') }}
+        </v-btn>
+      </div>
+    </section>
   </div>
 
   <div
@@ -2705,7 +2766,7 @@ onBeforeUnmount(() => {
         <p>{{ t('Write and edit your article. Your draft is saved in this browser.') }}</p>
       </div>
       <div class="editor-heading-actions">
-        <button
+        <v-btn
           v-if="mobileViewport"
           class="button button-secondary one-hand-toggle"
           type="button"
@@ -2713,38 +2774,38 @@ onBeforeUnmount(() => {
           @click="oneHandMode = !oneHandMode"
         >
           {{ t(oneHandMode ? 'One-hand mode on' : 'One-hand typing') }}
-        </button>
+        </v-btn>
         <div
           v-if="mobileViewport && oneHandMode"
           class="one-hand-side-controls"
           role="group"
           :aria-label="t('Toolbar side')"
         >
-          <button
+          <v-btn
             type="button"
             :class="{ selected: oneHandSide === 'left' }"
             :aria-pressed="oneHandSide === 'left'"
             @click="oneHandSide = 'left'"
           >
             {{ t('Left') }}
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             type="button"
             :class="{ selected: oneHandSide === 'right' }"
             :aria-pressed="oneHandSide === 'right'"
             @click="oneHandSide = 'right'"
           >
             {{ t('Right') }}
-          </button>
+          </v-btn>
         </div>
-        <button
+        <v-btn
           class="button button-secondary editor-manage-button"
           type="button"
           @click="go('articles')"
         >
           {{ t('Manage') }} {{ t('Articles') }}
-        </button>
-        <button
+        </v-btn>
+        <v-btn
           class="button button-secondary focus-mode-toggle"
           :class="{ 'is-active': focusMode }"
           type="button"
@@ -2766,14 +2827,14 @@ onBeforeUnmount(() => {
             class="focus-mode-indicator"
             aria-hidden="true"
           />
-        </button>
+        </v-btn>
       </div>
     </div>
     <template v-if="currentArticle">
       <section class="writing-intention-prompt">
         <div class="editor-info-heading">
           <strong>{{ t('Write with good intent') }}</strong>
-          <button
+          <v-btn
             class="editor-info-button"
             type="button"
             :aria-label="t(writingIntentOpen ? 'Hide writing guidance' : 'Show writing guidance')"
@@ -2783,7 +2844,7 @@ onBeforeUnmount(() => {
             @click="writingIntentOpen = !writingIntentOpen"
           >
             <span aria-hidden="true">i</span>
-          </button>
+          </v-btn>
         </div>
         <div
           v-if="writingIntentOpen"
@@ -2797,7 +2858,7 @@ onBeforeUnmount(() => {
       <section class="editor-review-checklist">
         <div class="editor-info-heading">
           <strong>{{ t('Review before publishing') }} · {{ completedReviewCount }}/{{ reviewItems.length }}</strong>
-          <button
+          <v-btn
             class="editor-info-button"
             type="button"
             :aria-label="t(reviewChecklistOpen ? 'Hide review checklist' : 'Show review checklist')"
@@ -2807,7 +2868,7 @@ onBeforeUnmount(() => {
             @click="reviewChecklistOpen = !reviewChecklistOpen"
           >
             <span aria-hidden="true">i</span>
-          </button>
+          </v-btn>
         </div>
         <div
           v-if="reviewChecklistOpen"
@@ -2864,27 +2925,27 @@ onBeforeUnmount(() => {
               />
             </summary>
             <div class="format-style-menu-panel">
-              <button
+              <v-btn
                 type="button"
                 @click="applyBlockStyle('p')"
               >
                 {{ t('Normal') }}
-              </button>
-              <button
+              </v-btn>
+              <v-btn
                 type="button"
                 @click="applyBlockStyle('h2')"
               >
                 {{ t('Heading') }}
-              </button>
-              <button
+              </v-btn>
+              <v-btn
                 type="button"
                 @click="applyBlockStyle('h3')"
               >
                 {{ t('Subheading') }}
-              </button>
+              </v-btn>
             </div>
           </details>
-          <button
+          <v-btn
             type="button"
             :aria-label="t('Undo')"
             :title="t('Undo')"
@@ -2892,8 +2953,8 @@ onBeforeUnmount(() => {
             @click="undoEditorBody"
           >
             <Undo2 :size="17" />
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             type="button"
             :aria-label="t('Redo')"
             :title="t('Redo')"
@@ -2901,43 +2962,43 @@ onBeforeUnmount(() => {
             @click="redoEditorBody"
           >
             <Redo2 :size="17" />
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             type="button"
             aria-label="Bold"
             @click="applyFormat('bold')"
           >
             <strong>B</strong>
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             type="button"
             aria-label="Italic"
             @click="applyFormat('italic')"
           >
             <em>I</em>
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             type="button"
             aria-label="Bulleted list"
             @click="applyFormat('insertUnorderedList')"
           >
             • List
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             type="button"
             aria-label="Numbered list"
             @click="applyFormat('insertOrderedList')"
           >
             1. List
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             type="button"
             aria-label="Quote"
             @click="applyFormat('formatBlock', 'blockquote')"
           >
             Quote
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             class="desktop-format-control"
             type="button"
             :aria-label="t('Code block')"
@@ -2949,8 +3010,8 @@ onBeforeUnmount(() => {
               :size="17"
               aria-hidden="true"
             />
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             class="desktop-format-control"
             type="button"
             :aria-label="t('Horizontal line')"
@@ -2962,8 +3023,8 @@ onBeforeUnmount(() => {
               :size="17"
               aria-hidden="true"
             />
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             class="desktop-format-control"
             type="button"
             :aria-label="t('Insert link')"
@@ -2975,8 +3036,8 @@ onBeforeUnmount(() => {
               :size="17"
               aria-hidden="true"
             />
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             class="desktop-format-control"
             type="button"
             :aria-label="t('Insert image')"
@@ -2988,7 +3049,7 @@ onBeforeUnmount(() => {
               :size="17"
               aria-hidden="true"
             />
-          </button>
+          </v-btn>
           <form
             v-if="linkEditorOpen"
             class="article-link-editor"
@@ -3008,18 +3069,18 @@ onBeforeUnmount(() => {
               @keydown.esc="linkEditorOpen = false"
             >
             <div class="article-link-editor-actions">
-              <button
+              <v-btn
                 type="button"
                 @click="linkEditorOpen = false"
               >
                 {{ t('Cancel') }}
-              </button>
-              <button
+              </v-btn>
+              <v-btn
                 class="button-primary"
                 type="submit"
               >
                 {{ t('Insert') }}
-              </button>
+              </v-btn>
             </div>
           </form>
         </div>
@@ -3048,7 +3109,7 @@ onBeforeUnmount(() => {
             :aria-label="t('Mention suggestions')"
             :style="mentionPickerPosition"
           >
-            <button
+            <v-btn
               v-for="(candidate, index) in mentionCandidates"
               :id="`article-mention-option-${index}`"
               :key="candidate"
@@ -3059,7 +3120,7 @@ onBeforeUnmount(() => {
               @click="selectMention(candidate)"
             >
               @{{ candidate }}
-            </button>
+            </v-btn>
           </div>
           <input
             ref="articleImageInput"
@@ -3076,50 +3137,50 @@ onBeforeUnmount(() => {
         />
         <div class="editor-actions">
           <div class="editor-action-group editor-action-secondary">
-            <button
+            <v-btn
               class="button button-secondary"
               type="button"
               @click="openDialog('preview')"
             >
               Preview
-            </button>
-            <button
+            </v-btn>
+            <v-btn
               class="button button-secondary"
               type="button"
               @click="go('seo', currentArticle.id)"
             >
               SEO settings
-            </button>
-            <button
+            </v-btn>
+            <v-btn
               class="button button-secondary"
               type="button"
               @click="copyArticle(currentArticle)"
             >
               <Copy :size="16" /> Copy
-            </button>
-            <button
+            </v-btn>
+            <v-btn
               class="button button-secondary"
               type="button"
               @click="downloadArticle(currentArticle)"
             >
               Download .txt
-            </button>
+            </v-btn>
           </div>
           <div class="editor-action-group editor-action-primary">
-            <button
+            <v-btn
               class="button button-secondary"
               type="button"
               @click="changePost(currentArticle.id, 'schedule')"
             >
               <Clock3 :size="16" /> Schedule
-            </button>
-            <button
+            </v-btn>
+            <v-btn
               class="button button-primary"
               type="button"
               @click="changePost(currentArticle.id, 'publish')"
             >
               <Send :size="16" /> Publish locally
-            </button>
+            </v-btn>
           </div>
         </div>
         <div class="highlight-tools">
@@ -3128,13 +3189,13 @@ onBeforeUnmount(() => {
             v-if="!highlights.length"
             class="highlight-new-row"
           >
-            <button
+            <v-btn
               class="text-button"
               type="button"
               @click="startHighlightCollection"
             >
               <Plus :size="16" /> Create a collection
-            </button>
+            </v-btn>
           </div>
           <div
             v-else
@@ -3156,21 +3217,21 @@ onBeforeUnmount(() => {
               v-model="highlightText"
               placeholder="Paste text to save"
             >
-            <button
+            <v-btn
               class="button button-secondary"
               type="button"
               :disabled="!highlightText.trim()"
               @click="saveHighlight"
             >
               Save
-            </button>
-            <button
+            </v-btn>
+            <v-btn
               class="text-button"
               type="button"
               @click="startHighlightCollection"
             >
               <Plus :size="16" /> New collection
-            </button>
+            </v-btn>
           </div>
         </div>
       </section>
@@ -3179,13 +3240,13 @@ onBeforeUnmount(() => {
       v-else
       class="surface-card empty-state"
     >
-      <h2>No article is open</h2><button
+      <h2>No article is open</h2><v-btn
         class="button button-primary"
         type="button"
         @click="addArticle"
       >
         Create new article
-      </button>
+      </v-btn>
     </section>
   </div>
 
@@ -3195,14 +3256,14 @@ onBeforeUnmount(() => {
   >
     <div class="page-heading page-heading-row">
       <div><span class="eyebrow">Your writing</span><h1>{{ page === 'archive' ? 'Archive' : page === 'bookmarks' ? 'Bookmarks' : 'Articles' }}</h1><p>{{ page === 'archive' ? 'Restore articles or permanently discard a draft.' : page === 'bookmarks' ? 'Your saved articles.' : 'Manage drafts and locally published articles.' }}</p></div>
-      <button
+      <v-btn
         v-if="page === 'articles'"
         class="button button-primary"
         type="button"
         @click="addArticle"
       >
         <FilePlus2 :size="16" /> New article
-      </button>
+      </v-btn>
     </div>
     <div
       v-if="page === 'articles'"
@@ -3210,7 +3271,7 @@ onBeforeUnmount(() => {
       role="group"
       aria-label="Filter articles"
     >
-      <button
+      <v-btn
         v-for="filter in ['all', 'draft', 'scheduled', 'published']"
         :key="filter"
         type="button"
@@ -3218,7 +3279,7 @@ onBeforeUnmount(() => {
         @click="articleFilter = filter"
       >
         {{ filter === 'all' ? 'All' : filter }}
-      </button>
+      </v-btn>
     </div>
     <div class="article-list">
       <article
@@ -3226,7 +3287,7 @@ onBeforeUnmount(() => {
         :key="article.id"
         class="article-list-card surface-card"
       >
-        <button
+        <v-btn
           class="article-list-main"
           type="button"
           @click="openArticle(article)"
@@ -3234,9 +3295,9 @@ onBeforeUnmount(() => {
           <span class="article-list-title">{{ getArticleTitle(article) }}</span>
           <span class="article-list-excerpt">{{ getArticleExcerpt(article.body) || 'Article body has not been added yet.' }}</span>
           <span class="article-list-meta">{{ article.status }} · {{ articleDate(article) }}</span>
-        </button>
+        </v-btn>
         <div class="article-list-actions">
-          <button
+          <v-btn
             class="icon-button"
             type="button"
             :aria-label="bookmarkedIds.includes(article.id) ? 'Remove bookmark' : 'Bookmark article'"
@@ -3246,8 +3307,8 @@ onBeforeUnmount(() => {
               :size="17"
               :fill="bookmarkedIds.includes(article.id) ? 'currentColor' : 'none'"
             />
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             class="icon-button"
             type="button"
             :aria-label="shortcutIds.includes(article.id) ? 'Remove from Home Shortcuts' : 'Add to Home Shortcuts'"
@@ -3257,8 +3318,8 @@ onBeforeUnmount(() => {
               :size="17"
               :fill="shortcutIds.includes(article.id) ? 'currentColor' : 'none'"
             />
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             v-if="page !== 'archive'"
             class="icon-button"
             type="button"
@@ -3269,8 +3330,8 @@ onBeforeUnmount(() => {
               :size="17"
               :fill="article.pinned ? 'currentColor' : 'none'"
             />
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             v-if="page === 'archive'"
             class="icon-button"
             type="button"
@@ -3278,8 +3339,8 @@ onBeforeUnmount(() => {
             @click="changePost(article.id, 'restore')"
           >
             <RotateCcw :size="17" />
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             v-else
             class="icon-button"
             type="button"
@@ -3287,8 +3348,8 @@ onBeforeUnmount(() => {
             @click="changePost(article.id, 'archive')"
           >
             <Archive :size="17" />
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             v-if="article.status === 'draft'"
             class="icon-button danger-icon"
             type="button"
@@ -3296,7 +3357,7 @@ onBeforeUnmount(() => {
             @click="changePost(article.id, 'discard')"
           >
             <Trash2 :size="17" />
-          </button>
+          </v-btn>
         </div>
       </article>
       <p
@@ -3341,13 +3402,13 @@ onBeforeUnmount(() => {
       <div class="seo-preview">
         <small>Local search preview</small><strong>{{ currentArticle.seoTitle || getArticleTitle(currentArticle) }}</strong><span>{{ currentArticle.seoDescription || articleBodyText }}</span>
       </div>
-      <button
+      <v-btn
         class="button button-primary"
         type="button"
         @click="go('editor', currentArticle.id)"
       >
         Back to editor
-      </button>
+      </v-btn>
     </section>
     <p
       v-else
@@ -3375,25 +3436,25 @@ onBeforeUnmount(() => {
         v-html="formattedBody"
       />
       <div class="editor-actions">
-        <button
+        <v-btn
           class="button button-secondary"
           type="button"
           @click="openArticle(currentArticle)"
         >
           Edit
-        </button><button
+        </v-btn><v-btn
           class="button button-secondary"
           type="button"
           @click="copyArticle(currentArticle)"
         >
           Copy text
-        </button><button
+        </v-btn><v-btn
           class="button button-primary"
           type="button"
           @click="printArticle(currentArticle)"
         >
           Save as PDF
-        </button>
+        </v-btn>
       </div>
     </article>
     <p
@@ -3466,14 +3527,14 @@ onBeforeUnmount(() => {
           alt=""
         >
         <span>{{ externalAiImage.name }}</span>
-        <button
+        <v-btn
           class="icon-button"
           type="button"
           :aria-label="t('Remove image')"
           @click="externalAiImage = null"
         >
           <X :size="16" />
-        </button>
+        </v-btn>
       </div>
       <label
         v-if="externalAiImage"
@@ -3498,24 +3559,24 @@ onBeforeUnmount(() => {
       </div>
       <div class="external-ai-main-actions">
         <div class="external-ai-secondary-actions">
-          <button
+          <v-btn
             class="button button-secondary ai-hover-button"
             type="button"
             @click="copyExternalAiPrompt"
           >
             <Copy :size="16" />
             {{ t('Copy prompt') }}
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             class="text-button"
             type="button"
             :disabled="!externalAiPrompt"
             @click="externalAiPrompt = ''"
           >
             {{ t('Clear prompt') }}
-          </button>
+          </v-btn>
         </div>
-        <button
+        <v-btn
           class="button button-primary external-ai-search-button ai-hover-button"
           type="button"
           :disabled="externalAiPromptSearching || !externalAiPrompt.trim()"
@@ -3531,7 +3592,7 @@ onBeforeUnmount(() => {
             <Search :size="16" />
             {{ t(mobileViewport ? 'Choose an AI' : 'Send to all 3 AIs') }}
           </template>
-        </button>
+        </v-btn>
       </div>
     </section>
     <AiProviderPicker
@@ -3560,14 +3621,14 @@ onBeforeUnmount(() => {
         </span>
         <h2>{{ provider.name }}</h2>
         <p>{{ t('Open in a new tab.') }}</p>
-        <button
+        <v-btn
           class="button button-secondary ai-hover-button"
           type="button"
           @click="openExternalAiTools([provider])"
         >
           <ExternalLink :size="16" />
           {{ t('Open') }}
-        </button>
+        </v-btn>
       </article>
     </section>
   </div>
@@ -3577,13 +3638,13 @@ onBeforeUnmount(() => {
     class="page-wrap narrow-page"
   >
     <section class="surface-card empty-state">
-      <h1>Page not found</h1><button
+      <h1>Page not found</h1><v-btn
         class="button button-primary"
         type="button"
         @click="go('compose')"
       >
         Back to home
-      </button>
+      </v-btn>
     </section>
   </div>
 
@@ -3594,6 +3655,7 @@ onBeforeUnmount(() => {
   >
     <section
       class="app-dialog surface-card post-create-dialog"
+      :class="{ 'is-post-saving': postSaving }"
       role="dialog"
       aria-modal="true"
       aria-labelledby="post-dialog-title"
@@ -3604,7 +3666,7 @@ onBeforeUnmount(() => {
         <h2 id="post-dialog-title">
           {{ t(editingPost ? 'Edit post' : 'Create post') }}
         </h2>
-        <button
+        <v-btn
           class="icon-button"
           type="button"
           :aria-label="t('Close dialog')"
@@ -3612,7 +3674,7 @@ onBeforeUnmount(() => {
           @click="closePostDialog"
         >
           <X :size="18" />
-        </button>
+        </v-btn>
       </div>
       <div class="post-modal-author">
         <ProfileAvatar
@@ -3631,7 +3693,7 @@ onBeforeUnmount(() => {
         :disabled="postSaving"
         @input="updateActivePostText"
       />
-      <button
+      <v-btn
         v-if="!editingPost"
         class="button button-secondary post-summary-trigger"
         type="button"
@@ -3643,7 +3705,7 @@ onBeforeUnmount(() => {
           aria-hidden="true"
         />
         {{ t('Summarize locally') }}
-      </button>
+      </v-btn>
       <section
         v-if="postSummary"
         class="post-summary-preview"
@@ -3655,31 +3717,40 @@ onBeforeUnmount(() => {
         </h3>
         <p>{{ postSummary }}</p>
         <small>{{ t('This extractive summary selects key sentences on this device. It is not AI and does not send your writing online.') }}</small>
+        <div
+          v-if="savingPostSummary"
+          class="post-progress"
+          role="status"
+          aria-live="polite"
+        >
+          <LoadingDots />
+          <span>{{ t('Posting...') }}</span>
+        </div>
         <div class="post-summary-actions">
-          <button
+          <v-btn
             class="button button-secondary"
             type="button"
             :disabled="savingPostSummary"
             @click="savePostSummaryAsDraft"
           >
             {{ t('Save as draft') }}
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             class="button button-primary"
             type="button"
             :disabled="savingPostSummary"
             @click="savePostSummaryAsPost"
           >
             {{ t(savingPostSummary ? 'Saving summary...' : 'Save as new post') }}
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             class="text-button"
             type="button"
             :disabled="savingPostSummary"
             @click="discardPostSummary"
           >
             {{ t('Cancel') }}
-          </button>
+          </v-btn>
         </div>
       </section>
       <p
@@ -3704,7 +3775,7 @@ onBeforeUnmount(() => {
           :src="activePostImage.src"
           :alt="activePostImage.name || t('Post image')"
         >
-        <button
+        <v-btn
           class="icon-button"
           type="button"
           :aria-label="t('Remove image')"
@@ -3712,7 +3783,7 @@ onBeforeUnmount(() => {
           @click="editingPost ? postEditImage = null : postImage = null"
         >
           <X :size="16" />
-        </button>
+        </v-btn>
       </div>
       <div
         v-if="postSaving"
@@ -3721,12 +3792,12 @@ onBeforeUnmount(() => {
         aria-live="polite"
       >
         <LoadingDots />
-        <span>{{ t('Saving post...') }}</span>
+        <span>{{ t('Posting...') }}</span>
       </div>
       <div class="post-add-toolbar">
         <strong>{{ t('Add to your post') }}</strong>
         <div class="post-add-actions">
-          <button
+          <v-btn
             class="icon-button post-add-photo"
             type="button"
             :aria-label="t('Add an image')"
@@ -3734,8 +3805,8 @@ onBeforeUnmount(() => {
             @click="imageInput?.click()"
           >
             <ImagePlus :size="20" />
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             class="icon-button post-add-mic"
             type="button"
             :aria-label="t(dictating ? 'Stop dictation' : 'Voice dictation')"
@@ -3744,8 +3815,8 @@ onBeforeUnmount(() => {
             @click="toggleDictation"
           >
             <Mic :size="20" />
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             class="icon-button post-add-emoji"
             type="button"
             :aria-label="t('Add an emoji')"
@@ -3754,7 +3825,7 @@ onBeforeUnmount(() => {
             @click="emojiPickerOpen = !emojiPickerOpen"
           >
             <Smile :size="20" />
-          </button>
+          </v-btn>
         </div>
       </div>
       <div
@@ -3763,7 +3834,7 @@ onBeforeUnmount(() => {
         role="group"
         :aria-label="t('Choose an emoji')"
       >
-        <button
+        <v-btn
           v-for="emoji in postEmojis"
           :key="emoji"
           class="post-emoji-option"
@@ -3772,16 +3843,16 @@ onBeforeUnmount(() => {
           @click="insertPostEmoji(emoji)"
         >
           {{ emoji }}
-        </button>
+        </v-btn>
       </div>
-      <button
+      <v-btn
         class="button button-primary post-submit-button"
         type="button"
         :disabled="postSaving || savingPostSummary || (!postText.trim() && !postImage)"
         @click="submitPost"
       >
         {{ t(editingPost ? 'Save changes' : 'Post') }}
-      </button>
+      </v-btn>
       <p class="post-local-note">
         {{ t('This creates a local post in this browser only.') }}
       </p>
@@ -3810,22 +3881,22 @@ onBeforeUnmount(() => {
         <h2 id="highlight-manager-title">
           {{ t('Edit highlights') }}
         </h2>
-        <button
+        <v-btn
           class="icon-button"
           type="button"
           :aria-label="t('Close dialog')"
           @click="closeHighlightManager"
         >
           <X :size="18" />
-        </button>
+        </v-btn>
       </div>
-      <button
+      <v-btn
         class="button button-primary highlight-add-button"
         type="button"
         @click="startHighlightCollection"
       >
         <Plus :size="17" /> {{ t('Add new') }}
-      </button>
+      </v-btn>
       <div
         v-if="highlights.length"
         class="highlight-manager-list"
@@ -3835,7 +3906,7 @@ onBeforeUnmount(() => {
           :key="collection.id"
           class="highlight-manager-item"
         >
-          <button
+          <v-btn
             class="highlight-manager-item-preview"
             type="button"
             @click="previewHighlightCollection(collection)"
@@ -3860,14 +3931,14 @@ onBeforeUnmount(() => {
               :size="18"
               aria-hidden="true"
             />
-          </button>
-          <button
+          </v-btn>
+          <v-btn
             class="button button-secondary highlight-manager-edit"
             type="button"
             @click="editHighlightCollection(collection)"
           >
             {{ t('Edit') }}
-          </button>
+          </v-btn>
         </div>
       </div>
       <p
@@ -3894,14 +3965,14 @@ onBeforeUnmount(() => {
         <h2 id="highlight-preview-title">
           {{ highlightPreview.title }}
         </h2>
-        <button
+        <v-btn
           class="icon-button"
           type="button"
           :aria-label="t('Close dialog')"
           @click="closeHighlightManager"
         >
           <X :size="18" />
-        </button>
+        </v-btn>
       </div>
       <p class="highlight-preview-hint">
         {{ t('Preview') }}
@@ -3931,7 +4002,7 @@ onBeforeUnmount(() => {
           </figcaption>
         </figure>
         <div class="highlight-carousel-controls">
-          <button
+          <v-btn
             v-if="highlightPreview.items.length > 1"
             class="highlight-carousel-button highlight-carousel-previous"
             type="button"
@@ -3943,7 +4014,7 @@ onBeforeUnmount(() => {
               :size="20"
               aria-hidden="true"
             />
-          </button>
+          </v-btn>
           <div class="highlight-carousel-control-center">
             <div
               v-if="highlightPreview.items.length > 1"
@@ -3951,7 +4022,7 @@ onBeforeUnmount(() => {
               role="group"
               :aria-label="t('Choose photo')"
             >
-              <button
+              <v-btn
                 v-for="(image, index) in highlightPreview.items"
                 :key="image.id"
                 class="highlight-carousel-indicator"
@@ -3969,7 +4040,7 @@ onBeforeUnmount(() => {
               {{ highlightPreviewIndex + 1 }} / {{ highlightPreview.items.length }}
             </span>
           </div>
-          <button
+          <v-btn
             v-if="highlightPreview.items.length > 1"
             class="highlight-carousel-button highlight-carousel-next"
             type="button"
@@ -3981,7 +4052,7 @@ onBeforeUnmount(() => {
               :size="20"
               aria-hidden="true"
             />
-          </button>
+          </v-btn>
         </div>
       </div>
       <blockquote
@@ -3992,20 +4063,20 @@ onBeforeUnmount(() => {
         <p>{{ quote.text }}</p><cite>{{ quote.articleTitle }}</cite>
       </blockquote>
       <div class="dialog-actions">
-        <button
+        <v-btn
           class="button button-secondary"
           type="button"
           @click="openHighlightManager"
         >
           {{ t('Back') }}
-        </button>
-        <button
+        </v-btn>
+        <v-btn
           class="button button-primary"
           type="button"
           @click="editHighlightCollection(highlightPreview)"
         >
           {{ t('Edit') }}
-        </button>
+        </v-btn>
       </div>
     </section>
   </div>
@@ -4022,7 +4093,7 @@ onBeforeUnmount(() => {
       aria-labelledby="highlight-editor-title"
     >
       <div class="highlight-editor-heading">
-        <button
+        <v-btn
           class="icon-button"
           type="button"
           :aria-label="t('Back to highlights')"
@@ -4030,11 +4101,11 @@ onBeforeUnmount(() => {
           @click="returnToHighlightList"
         >
           <ChevronLeft :size="19" />
-        </button>
+        </v-btn>
         <h2 id="highlight-editor-title">
           {{ t(highlights.some((item) => item.id === highlightDraft.id) ? 'Edit highlight collection' : 'Create a highlight') }}
         </h2>
-        <button
+        <v-btn
           class="icon-button"
           type="button"
           :aria-label="t('Close dialog')"
@@ -4042,7 +4113,7 @@ onBeforeUnmount(() => {
           @click="closeHighlightManager"
         >
           <X :size="18" />
-        </button>
+        </v-btn>
       </div>
       <div class="highlight-cover-field">
         <strong>{{ t('Cover') }}</strong>
@@ -4052,7 +4123,7 @@ onBeforeUnmount(() => {
           :src="highlightDraft.items[0].src"
           :alt="highlightDraft.items[0].name || t('Highlight image')"
         >
-        <button
+        <v-btn
           v-else
           class="highlight-editor-cover highlight-editor-cover-empty"
           type="button"
@@ -4061,7 +4132,7 @@ onBeforeUnmount(() => {
         >
           <ImagePlus :size="20" />
           {{ t('Add photos') }}
-        </button>
+        </v-btn>
       </div>
       <label class="highlight-title-field">
         <span>{{ t('Title') }}</span>
@@ -4075,14 +4146,14 @@ onBeforeUnmount(() => {
       </label>
       <div class="highlight-photo-heading">
         <strong>{{ t('Photos') }} ({{ highlightDraft.items.length }}/8)</strong>
-        <button
+        <v-btn
           class="button button-secondary"
           type="button"
           :disabled="highlightPhotosLoading || highlightDraft.items.length >= 8"
           @click="highlightImageInput?.click()"
         >
           <Plus :size="16" /> {{ t('Add more') }}
-        </button>
+        </v-btn>
       </div>
       <div
         v-if="highlightDraft.items.length"
@@ -4097,7 +4168,7 @@ onBeforeUnmount(() => {
             :src="image.src"
             :alt="image.name || t('Highlight image')"
           >
-          <button
+          <v-btn
             class="icon-button"
             type="button"
             :aria-label="`${t('Remove image')}: ${image.name || t('Highlight image')}`"
@@ -4105,7 +4176,7 @@ onBeforeUnmount(() => {
             @click="removeHighlightPhoto(image.id)"
           >
             <X :size="16" />
-          </button>
+          </v-btn>
         </div>
       </div>
       <p
@@ -4124,22 +4195,22 @@ onBeforeUnmount(() => {
         @change="handleHighlightPhotos"
       >
       <div class="dialog-actions">
-        <button
+        <v-btn
           class="button button-secondary"
           type="button"
           :disabled="highlightPhotosLoading"
           @click="returnToHighlightList"
         >
           {{ t('Cancel') }}
-        </button>
-        <button
+        </v-btn>
+        <v-btn
           class="button button-primary"
           type="button"
           :disabled="highlightPhotosLoading || !highlightDraft.title.trim() || (!highlightDraft.items.length && !highlightDraft.articleHighlights.length)"
           @click="saveHighlightCollection"
         >
           {{ t('Save') }}
-        </button>
+        </v-btn>
       </div>
     </section>
   </div>
@@ -4158,14 +4229,14 @@ onBeforeUnmount(() => {
       <div class="dialog-title-row">
         <h2 :id="`dialog-${dialog.type}-title`">
           {{ dialog.type === 'preview' ? 'Article preview' : dialog.type === 'discard' ? 'Discard draft?' : dialog.type === 'schedule' ? 'Schedule article' : 'Publish locally?' }}
-        </h2><button
+        </h2><v-btn
           class="icon-button"
           type="button"
           aria-label="Close dialog"
           @click="closeDialog"
         >
           <X :size="18" />
-        </button>
+        </v-btn>
       </div>
       <template v-if="selectedArticle">
         <template v-if="dialog.type === 'preview'">
@@ -4176,37 +4247,37 @@ onBeforeUnmount(() => {
             Preview only. Your article remains saved in this browser.
           </p>
           <div class="dialog-actions">
-            <button
+            <v-btn
               class="button button-secondary"
               type="button"
               @click="closeDialog"
             >
               Close
-            </button><button
+            </v-btn><v-btn
               class="button button-primary"
               type="button"
               @click="closeDialog(); openArticle(selectedArticle)"
             >
               Edit article
-            </button>
+            </v-btn>
           </div>
         </template>
         <template v-else-if="dialog.type === 'discard'">
           <p>Discard “{{ getArticleTitle(selectedArticle) }}”? This removes the draft from this browser.</p>
           <div class="dialog-actions">
-            <button
+            <v-btn
               class="button button-secondary"
               type="button"
               @click="closeDialog"
             >
               Cancel
-            </button><button
+            </v-btn><v-btn
               class="button button-danger"
               type="button"
               @click="resolveDialog"
             >
               Discard draft
-            </button>
+            </v-btn>
           </div>
         </template>
         <template v-else-if="dialog.type === 'schedule'">
@@ -4216,37 +4287,37 @@ onBeforeUnmount(() => {
             type="datetime-local"
           ></label>
           <div class="dialog-actions">
-            <button
+            <v-btn
               class="button button-secondary"
               type="button"
               @click="closeDialog"
             >
               Cancel
-            </button><button
+            </v-btn><v-btn
               class="button button-primary"
               type="button"
               @click="resolveDialog"
             >
               Save schedule
-            </button>
+            </v-btn>
           </div>
         </template>
         <template v-else>
           <p>Save “{{ getArticleTitle(selectedArticle) }}” as published in this browser? This does not publish to a website or social network.</p>
           <div class="dialog-actions">
-            <button
+            <v-btn
               class="button button-secondary"
               type="button"
               @click="closeDialog"
             >
               Cancel
-            </button><button
+            </v-btn><v-btn
               class="button button-primary"
               type="button"
               @click="resolveDialog"
             >
               <Check :size="16" /> Publish locally
-            </button>
+            </v-btn>
           </div>
         </template>
       </template>

@@ -1,6 +1,9 @@
 import { createApp } from 'vue'
-import App from './App.vue'
+import AppRoot from './AppRoot.vue'
 import router from './router.js'
+import vuetify from './plugins/vuetify.js'
+import '@mdi/font/css/materialdesignicons.css'
+import 'vuetify/styles'
 import '@fontsource/inter/latin-400.css'
 import '@fontsource/inter/latin-500.css'
 import '@fontsource/inter/latin-600.css'
@@ -12,4 +15,4 @@ import '@fontsource/open-sans/latin-700.css'
 import './styles/theme.css'
 import './styles/vue-app.css'
 
-createApp(App).use(router).mount('#app')
+createApp(AppRoot).use(vuetify).use(router).mount('#app')

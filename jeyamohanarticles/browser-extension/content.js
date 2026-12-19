@@ -1,4 +1,5 @@
-const PAYLOAD_PARAMETER = 'jeyamohan_payload'
+const PAYLOAD_PARAMETER = 'writing_reading_payload'
+const LEGACY_PAYLOAD_PARAMETER = 'jeyamohan_payload'
 const COMPOSER_SELECTORS = [
   'textarea[data-testid*="prompt"]',
   'textarea#prompt-textarea',
@@ -17,7 +18,7 @@ const SEND_SELECTORS = [
 
 function readHandoffFromHash() {
   const params = new URLSearchParams(window.location.hash.slice(1))
-  const payload = params.get(PAYLOAD_PARAMETER)
+  const payload = params.get(PAYLOAD_PARAMETER) || params.get(LEGACY_PAYLOAD_PARAMETER)
   const legacyPrompt = params.get('jeyamohan_prompt')
   if (!payload && !legacyPrompt) return null
 
@@ -93,10 +94,10 @@ function findSendButton(composer) {
 }
 
 function showStatus(message, failed = false) {
-  const existing = document.getElementById('jeyamohan-prompt-handoff-status')
+  const existing = document.getElementById('writing-reading-prompt-handoff-status')
   existing?.remove()
   const status = document.createElement('div')
-  status.id = 'jeyamohan-prompt-handoff-status'
+  status.id = 'writing-reading-prompt-handoff-status'
   status.textContent = message
   Object.assign(status.style, {
     position: 'fixed',
@@ -174,7 +175,7 @@ async function handoffPrompt(payload) {
 }
 
 const payload = readHandoffFromHash()
-if (payload?.prompt && !window.__jeyamohanPromptHandoffStarted) {
-  window.__jeyamohanPromptHandoffStarted = true
+if (payload?.prompt && !window.__writingReadingPromptHandoffStarted) {
+  window.__writingReadingPromptHandoffStarted = true
   void handoffPrompt(payload)
 }
