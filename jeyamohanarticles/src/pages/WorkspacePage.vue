@@ -6,6 +6,7 @@ import {
   Archive,
   Braces,
   Bookmark,
+  CalendarDays,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -39,7 +40,12 @@ import {
   Redo2,
   X,
 } from 'lucide-vue-next'
-import { useWorkspace } from '../stores/workspace.js'
+import {
+  NAV_ICON_SHAPES,
+  NAV_LABEL_MODES,
+  NAV_LAYOUT_SIZES,
+  useWorkspace,
+} from '../stores/workspace.js'
 import { articleCanPublish } from '../utils/validation.js'
 import { createId } from '../utils/createId.js'
 import { createArticleHighlight, createHighlightCollection } from '../services/highlightStorage.js'
@@ -64,6 +70,7 @@ import ReadAloudControls from '../components/common/ReadAloudControls.vue'
 import ProfileAvatar from '../components/common/ProfileAvatar.vue'
 import { AI_PROVIDERS, openAiProviderTabs } from '../services/aiSearch.js'
 import { translatePostText } from '../services/wordTranslation.js'
+import { pairTranslationSentences } from '../utils/sentenceTranslation.js'
 import { APP_LANGUAGES, getAppLanguage, getTranslationLanguage } from '../utils/languages.js'
 import { APP_THEME_OPTIONS } from '../utils/themes.js'
 import { sanitizeProfileName, sanitizeProfileText } from '../utils/privacy.js'
@@ -99,6 +106,9 @@ const {
   language,
   theme,
   accentColor,
+  navLayoutSize,
+  navIconShape,
+  navLabelMode,
   backgroundMusicVolume,
   profileColorOptions,
   updateArticle,
@@ -268,6 +278,22 @@ const customAccentColor = computed({
   get: () => /^#[\da-f]{6}$/i.test(accentColor.value) ? accentColor.value : '#f5b400',
   set: (value) => { accentColor.value = value },
 })
+const navigationLayoutOptions = [
+  { value: 'normal', label: 'Normal', previewSize: 16 },
+  { value: 'medium', label: 'Medium', previewSize: 19 },
+  { value: 'large', label: 'Large', previewSize: 22 },
+  { value: 'xl', label: 'XL', previewSize: 25 },
+]
+const navigationShapeLabels = {
+  circle: 'Circle',
+  rounded: 'Rounded',
+  squircle: 'Squircle',
+  flower: 'Flower',
+}
+const navigationLabelOptions = [
+  { value: 'show', label: 'Show names' },
+  { value: 'icons-only', label: 'Icons only' },
+]
 const desktopShortcutInstalled = ref(window.matchMedia('(display-mode: standalone)').matches)
 let installPromptEvent = null
 const fontFamilyOptions = [
@@ -805,7 +831,11 @@ async function translatePost(post) {
     })
     postTranslations.value = {
       ...postTranslations.value,
-      [post.id]: { ...result, loading: false },
+      [post.id]: {
+        ...result,
+        sentences: pairTranslationSentences(post.text, result.translation),
+        loading: false,
+      },
     }
   } catch (error) {
     const remainingTranslations = { ...postTranslations.value }
@@ -969,6 +999,12 @@ async function openPostDialog(post = null) {
   await nextTick()
   postTextArea.value?.focus()
 }
+
+watch(() => route.query.action, (action) => {
+  if (page.value !== 'compose' || action !== 'write-post') return
+  void openPostDialog()
+  void router.replace({ name: 'compose' })
+}, { immediate: true })
 
 function closePostDialog() {
   if (postSaving.value || savingPostSummary.value) return
@@ -1682,8 +1718,8 @@ function speakSample() {
   window.speechSynthesis.speak(utterance)
 }
 
-function articleDate(article) {
-  return formatDate(article.updatedAt, { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23' }, dateLocale.value)
+function articleDate(article, date = article.updatedAt) {
+  return formatDate(date, { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23' }, dateLocale.value)
 }
 
 watch(() => currentArticle.value?.id, async () => {
@@ -1731,7 +1767,10 @@ onBeforeUnmount(() => {
       class="home-welcome"
       aria-labelledby="home-welcome-title"
     >
-      <span class="eyebrow">{{ t('Writing workspace') }}</span>
+      <span class="eyebrow">
+        {{ t('Writing workspace') }} ·
+        <span class="frameworks-on-typewriter">FRAMEWORKS ON</span>
+      </span>
       <div class="home-welcome-content">
         <div>
           <h1 id="home-welcome-title">
@@ -1818,6 +1857,7 @@ onBeforeUnmount(() => {
     </section>
 
     <HomeHighlightsSection
+      id="mobile-highlights"
       class="mobile-priority-highlights"
       :collections="highlights"
       :articles="workspace.articles"
@@ -1828,7 +1868,10 @@ onBeforeUnmount(() => {
       @open-article="openArticle"
     />
 
-    <section class="content-section home-posts-section">
+    <section
+      id="recent-posts-section"
+      class="content-section home-posts-section"
+    >
       <div class="section-title-row">
         <h2>{{ t('Recent Posts') }} <span class="count-badge">{{ sortedPosts.length }}</span></h2>
         <v-btn
@@ -1922,14 +1965,34 @@ onBeforeUnmount(() => {
           />
           {{ t(postTranslations[post.id]?.message || 'Translating...') }}
         </p>
-        <p
+        <div
           v-else-if="postTranslations[post.id]?.translation"
           class="post-translation"
+          :class="{ 'post-translation-sentence-list': postTranslations[post.id]?.sentences }"
           role="status"
           aria-live="polite"
         >
-          {{ postTranslations[post.id].translation }}
-        </p>
+          <div
+            v-if="postTranslations[post.id]?.sentences"
+            class="post-translation-pairs"
+          >
+            <div
+              v-for="(sentence, index) in postTranslations[post.id].sentences"
+              :key="`${post.id}-translation-${index}`"
+              class="post-translation-pair"
+            >
+              <p class="post-translation-original">
+                <span class="post-translation-label">Original</span>
+                {{ sentence.original }}
+              </p>
+              <p class="post-translation-meaning">
+                <span class="post-translation-label">Meaning</span>
+                {{ sentence.meaning }}
+              </p>
+            </div>
+          </div>
+          <span v-else>{{ postTranslations[post.id].translation }}</span>
+        </div>
         <img
           v-if="post.image?.src"
           class="post-image"
@@ -1950,17 +2013,30 @@ onBeforeUnmount(() => {
         </v-btn>
       </div>
       <article
-        v-for="article in activeArticles.slice(0, 4)"
+        v-for="(article, articleIndex) in activeArticles.slice(0, 4)"
         :key="article.id"
         class="article-row surface-card"
       >
         <v-btn
           class="article-row-main"
           type="button"
+          height="auto"
           @click="openArticle(article)"
         >
-          <strong>{{ getArticleTitle(article) }}</strong>
+          <span class="article-card-title-row">
+            <span class="article-card-number">{{ String(articleIndex + 1).padStart(2, '0') }}</span>
+            <strong class="article-card-title">{{ getArticleTitle(article) }}</strong>
+          </span>
           <small>{{ article.status }} · {{ getArticleExcerpt(article.body) || 'No article text yet.' }}</small>
+          <span class="article-row-date">
+            <CalendarDays
+              :size="14"
+              aria-hidden="true"
+            />
+            <time :datetime="article.scheduledAt || article.updatedAt">
+              {{ articleDate(article, article.scheduledAt || article.updatedAt) }}
+            </time>
+          </span>
         </v-btn>
         <div class="article-row-actions">
           <v-btn
@@ -2171,6 +2247,101 @@ onBeforeUnmount(() => {
           />
         </label>
       </div>
+      <section
+        class="navigation-appearance-settings"
+        aria-labelledby="navigation-appearance-title"
+      >
+        <div class="setting-subsection-heading">
+          <strong id="navigation-appearance-title">{{ t('Navigation appearance') }}</strong>
+          <small>{{ t('Choose how navigation looks on mobile and web.') }}</small>
+        </div>
+        <div class="navigation-appearance-control">
+          <div class="setting-subsection-heading">
+            <strong>{{ t('Layout size') }}</strong>
+            <small>{{ t('Adjust navigation icon and tap-target size.') }}</small>
+          </div>
+          <div
+            class="navigation-layout-options"
+            role="group"
+            :aria-label="t('Navigation layout size')"
+          >
+            <button
+              v-for="option in navigationLayoutOptions.filter(({ value }) => NAV_LAYOUT_SIZES.includes(value))"
+              :key="option.value"
+              class="navigation-layout-option"
+              :class="{ 'is-selected': navLayoutSize === option.value }"
+              type="button"
+              :aria-pressed="navLayoutSize === option.value"
+              @click="navLayoutSize = option.value"
+            >
+              <span class="navigation-layout-preview">
+                <House
+                  :size="option.previewSize"
+                  aria-hidden="true"
+                />
+              </span>
+              <span>{{ t(option.label) }}</span>
+            </button>
+          </div>
+        </div>
+        <div class="navigation-appearance-control">
+          <div class="setting-subsection-heading">
+            <strong>{{ t('Icon shape') }}</strong>
+            <small>{{ t('Choose the shape behind navigation icons.') }}</small>
+          </div>
+          <div
+            class="navigation-shape-options"
+            role="group"
+            :aria-label="t('Navigation icon shape')"
+          >
+            <button
+              v-for="shape in NAV_ICON_SHAPES"
+              :key="shape"
+              class="navigation-shape-option"
+              :class="{ 'is-selected': navIconShape === shape }"
+              type="button"
+              :aria-label="`${t('Icon shape')} ${t(navigationShapeLabels[shape])}`"
+              :aria-pressed="navIconShape === shape"
+              :title="t(navigationShapeLabels[shape])"
+              @click="navIconShape = shape"
+            >
+              <span
+                class="navigation-shape-preview"
+                :class="`shape-${shape}`"
+              >
+                <House
+                  :size="18"
+                  aria-hidden="true"
+                />
+              </span>
+              <span>{{ t(navigationShapeLabels[shape]) }}</span>
+            </button>
+          </div>
+        </div>
+        <div class="navigation-appearance-control">
+          <div class="setting-subsection-heading">
+            <strong>{{ t('Navigation names') }}</strong>
+            <small>{{ t('Show text labels or use icons only.') }}</small>
+          </div>
+          <div
+            class="navigation-label-options"
+            role="group"
+            :aria-label="t('Navigation names')"
+          >
+            <button
+              v-for="option in navigationLabelOptions.filter(({ value }) => NAV_LABEL_MODES.includes(value))"
+              :key="option.value"
+              class="navigation-label-option"
+              :class="{ 'is-selected': navLabelMode === option.value }"
+              type="button"
+              :aria-pressed="navLabelMode === option.value"
+              @click="navLabelMode = option.value"
+            >
+              {{ t(option.label) }}
+            </button>
+          </div>
+        </div>
+      </section>
       <div class="profile-background-music">
         <div class="setting-subsection-heading profile-background-music-heading">
           <strong>
@@ -3283,18 +3454,31 @@ onBeforeUnmount(() => {
     </div>
     <div class="article-list">
       <article
-        v-for="article in visibleArticles"
+        v-for="(article, articleIndex) in visibleArticles"
         :key="article.id"
         class="article-list-card surface-card"
       >
         <v-btn
           class="article-list-main"
           type="button"
+          height="auto"
           @click="openArticle(article)"
         >
-          <span class="article-list-title">{{ getArticleTitle(article) }}</span>
+          <span class="article-card-title-row">
+            <span class="article-card-number">{{ String(articleIndex + 1).padStart(2, '0') }}</span>
+            <span class="article-list-title">{{ getArticleTitle(article) }}</span>
+          </span>
           <span class="article-list-excerpt">{{ getArticleExcerpt(article.body) || 'Article body has not been added yet.' }}</span>
-          <span class="article-list-meta">{{ article.status }} · {{ articleDate(article) }}</span>
+          <span class="article-list-meta">{{ t(article.status) }}</span>
+          <span class="article-list-date">
+            <CalendarDays
+              :size="14"
+              aria-hidden="true"
+            />
+            <time :datetime="article.scheduledAt || article.updatedAt">
+              {{ articleDate(article, article.scheduledAt || article.updatedAt) }}
+            </time>
+          </span>
         </v-btn>
         <div class="article-list-actions">
           <v-btn

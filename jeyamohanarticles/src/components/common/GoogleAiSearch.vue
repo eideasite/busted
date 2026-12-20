@@ -1,6 +1,6 @@
 <script setup>
-import { nextTick, ref } from 'vue'
-import { Pencil, Search, X } from 'lucide-vue-next'
+import { nextTick, onBeforeUnmount, ref } from 'vue'
+import { Mic, Plus, ScanLine, Search, Sparkles, X } from 'lucide-vue-next'
 import LoadingDots from './LoadingDots.vue'
 import {
   aiSearchQuery,
@@ -46,6 +46,50 @@ const searching = ref(false)
 const searchError = ref('')
 const searchStatus = ref('')
 const searchInput = ref(null)
+const dictation = ref(null)
+
+function startVoiceSearch() {
+  if (searching.value) return
+  const SpeechRecognitionApi = window.SpeechRecognition || window.webkitSpeechRecognition
+  if (!SpeechRecognitionApi) {
+    searchError.value = 'Voice search is not supported in this browser.'
+    return
+  }
+  if (dictation.value) {
+    dictation.value.stop()
+    dictation.value = null
+    return
+  }
+  const recognition = new SpeechRecognitionApi()
+  dictation.value = recognition
+  recognition.continuous = false
+  recognition.interimResults = true
+  recognition.lang = document.documentElement.lang || 'en-US'
+  recognition.onresult = (event) => {
+    const transcript = Array.from(event.results)
+      .map((result) => result[0]?.transcript || '')
+      .join(' ')
+      .trim()
+    if (transcript) query.value = transcript
+  }
+  recognition.onerror = () => {
+    dictation.value = null
+  }
+  recognition.onend = () => {
+    dictation.value = null
+  }
+  recognition.start()
+}
+
+function openGoogleLens() {
+  const lensUrl = 'https://lens.google.com/'
+  window.open(lensUrl, '_blank', 'noopener,noreferrer')
+}
+
+onBeforeUnmount(() => {
+  dictation.value?.stop()
+  dictation.value = null
+})
 
 function focusSearchInput() {
   nextTick(() => searchInput.value?.focus())
@@ -107,7 +151,20 @@ function submitSearch() {
     :aria-busy="searching"
     @submit.prevent="submitSearch"
   >
+    <button
+      class="mobile-search-plus"
+      type="button"
+      aria-label="Start a new search"
+      title="Start a new search"
+      @click="editSearchQuery"
+    >
+      <Plus
+        :size="20"
+        aria-hidden="true"
+      />
+    </button>
     <Search
+      class="desktop-search-icon"
       :size="18"
       aria-hidden="true"
     />
@@ -115,9 +172,36 @@ function submitSearch() {
       ref="searchInput"
       v-model="query"
       :aria-label="props.label"
-      :placeholder="props.label"
+      placeholder="Ask Google"
       :disabled="searching"
     >
+    <button
+      class="mobile-search-action mobile-search-mic"
+      :class="{ 'is-listening': dictation }"
+      type="button"
+      :aria-label="dictation ? 'Stop voice search' : 'Start voice search'"
+      :title="dictation ? 'Stop voice search' : 'Start voice search'"
+      :disabled="searching"
+      @click="startVoiceSearch"
+    >
+      <Mic
+        :size="19"
+        aria-hidden="true"
+      />
+    </button>
+    <button
+      class="mobile-search-action"
+      type="button"
+      aria-label="Search with Google Lens"
+      title="Search with Google Lens"
+      :disabled="searching"
+      @click="openGoogleLens"
+    >
+      <ScanLine
+        :size="19"
+        aria-hidden="true"
+      />
+    </button>
     <v-btn
       v-if="query"
       class="search-query-action"
@@ -132,20 +216,7 @@ function submitSearch() {
         aria-hidden="true"
       />
     </v-btn>
-    <v-btn
-      class="search-query-action search-edit-action"
-      type="button"
-      :aria-label="props.editLabel"
-      :title="props.editLabel"
-      :disabled="searching || (!query.trim() && !lastSubmittedGoogleSearchQuery)"
-      @click="editSearchQuery"
-    >
-      <Pencil
-        :size="16"
-        aria-hidden="true"
-      />
-    </v-btn>
-    <v-btn
+    <button
       class="search-submit ai-hover-button"
       type="submit"
       :disabled="searching || !query.trim()"
@@ -155,9 +226,16 @@ function submitSearch() {
         <LoadingDots />
       </template>
       <template v-else>
-        {{ props.submitLabel }}
+        <span class="desktop-submit-label">{{ props.submitLabel }}</span>
+        <span class="mobile-submit-label">
+          <Sparkles
+            :size="16"
+            aria-hidden="true"
+          />
+          AI Mode
+        </span>
       </template>
-    </v-btn>
+    </button>
     <span
       v-if="searchError || searchStatus"
       class="header-search-message"

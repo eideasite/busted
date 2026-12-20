@@ -13,7 +13,7 @@ export function userFacingError(error, fallback = 'Something went wrong. Please 
   const message = typeof error === 'string' ? error : error instanceof Error ? error.message : ''
   if (!message) return fallback
   if (ERROR_MESSAGES[message]) return ERROR_MESSAGES[message]
-  if (/Primary translation failed|Google Translate returned \d|LibreTranslate returned \d|MyMemory returned \d|MyMemory daily text limit reached|translation provider/i.test(message)) {
+  if (/Primary translation failed|Google Translate returned \d|MyMemory returned \d|MyMemory daily text limit reached|translation provider/i.test(message)) {
     return 'Translation is temporarily unavailable. Please try again later.'
   }
   if (/^[A-Z][A-Z0-9_]{3,}$/.test(message)) return fallback

@@ -5,7 +5,6 @@ const BackupPage = () => import('./pages/BackupPage.vue')
 const BookBuilderPage = () => import('./pages/BookBuilderPage.vue')
 const ChangelogPage = () => import('./pages/ChangelogPage.vue')
 const PrivacyPolicyPage = () => import('./pages/PrivacyPolicyPage.vue')
-const WireframeBuilderPage = () => import('./pages/WireframeBuilderPage.vue')
 
 const routes = [
   { path: '/', redirect: '/compose' },
@@ -18,7 +17,6 @@ const routes = [
   { path: '/bookmarks', name: 'bookmarks', component: WorkspacePage, meta: { title: 'Bookmarks' } },
   { path: '/archive', name: 'archive', component: WorkspacePage, meta: { title: 'Archive' } },
   { path: '/book-builder', name: 'book-builder', component: BookBuilderPage, meta: { title: 'Book Builder' } },
-  { path: '/wireframe-builder', name: 'wireframe-builder', component: WireframeBuilderPage, meta: { title: 'Wireframe Builder' } },
   { path: '/backup', name: 'backup', component: BackupPage, meta: { title: 'Backup and restore' } },
   { path: '/changelog', name: 'changelog', component: ChangelogPage, meta: { title: 'Changelog' } },
   { path: '/privacy-policy', name: 'privacy-policy', component: PrivacyPolicyPage, meta: { title: 'Privacy Policy' } },

@@ -33,7 +33,7 @@ test('sends the entire post to Google and returns its translation', async (t) =>
   })
 })
 
-test('tries open translation first, then falls back to MyMemory for Tamil text', async (t) => {
+test('falls back directly to MyMemory when Google is unavailable', async (t) => {
   t.after(() => { globalThis.fetch = originalFetch })
   const requests = []
   const providerUpdates = []
@@ -57,17 +57,115 @@ test('tries open translation first, then falls back to MyMemory for Tamil text',
   })
   const myMemoryRequest = requests.find((request) => request.hostname === 'api.mymemory.translated.net')
 
-  assert.ok(requests.slice(1, 3).every((request) => request.pathname === '/translate'))
+  assert.equal(requests.length, 2)
   assert.equal(requests[0].pathname, '/api/translate')
   assert.equal(myMemoryRequest.searchParams.get('q'), sourceText)
   assert.equal(myMemoryRequest.searchParams.get('langpair'), 'ta|en')
-  assert.deepEqual(providerUpdates.map(({ stage }) => stage), [1, 2, 3])
-  assert.match(providerUpdates[1].message, /Google unavailable.*gear 2\/3/)
-  assert.match(providerUpdates[2].message, /Open-source translator unavailable.*gear 3\/3/)
+  assert.deepEqual(providerUpdates.map(({ stage }) => stage), [1, 2])
+  assert.match(providerUpdates[1].message, /Google unavailable.*gear 2\/2.*MyMemory/)
   assert.deepEqual(result, {
     translation: 'Writing',
     engine: 'MyMemory',
     targetLanguage: 'en',
+  })
+})
+
+test('switches targets when the post already uses the selected language', async (t) => {
+  t.after(() => { globalThis.fetch = originalFetch })
+  let googleTarget
+  globalThis.fetch = async (url, options) => {
+    if (url === '/api/translate') {
+      googleTarget = JSON.parse(options.body).targetLanguage
+      return {
+        ok: true,
+        json: async () => ({
+          translation: 'Hello',
+          engine: 'Google',
+          targetLanguage: 'en',
+        }),
+      }
+    }
+    throw new Error('The Google translation should succeed.')
+  }
+
+  const result = await translatePostText('\u0b89\u0bb2\u0b95\u0bae\u0bcd', 'ta')
+
+  assert.equal(googleTarget, 'en')
+  assert.deepEqual(result, {
+    translation: 'Hello',
+    engine: 'Google',
+    targetLanguage: 'en',
+  })
+})
+
+test('retries in the opposite direction when MyMemory rejects a same-language pair', async (t) => {
+  t.after(() => { globalThis.fetch = originalFetch })
+  const requestedPairs = []
+  globalThis.fetch = async (url) => {
+    if (url === '/api/translate') {
+      return { ok: false, status: 503, json: async () => ({ error: 'Google is unavailable.' }) }
+    }
+
+    const requestUrl = new URL(url)
+    const langpair = requestUrl.searchParams.get('langpair')
+    requestedPairs.push(langpair)
+    if (langpair === 'autodetect|en') {
+      return {
+        ok: true,
+        json: async () => ({
+          responseStatus: 403,
+          responseDetails: 'PLEASE SELECT TWO DISTINCT LANGUAGES',
+        }),
+      }
+    }
+    return {
+      ok: true,
+      json: async () => ({
+        responseStatus: 200,
+        responseData: { translatedText: '\u0bb5\u0ba3\u0b95\u0bcd\u0b95\u0bae\u0bcd' },
+      }),
+    }
+  }
+
+  const result = await translatePostText('Hello', 'en')
+
+  assert.deepEqual(requestedPairs, ['autodetect|en', 'autodetect|ta'])
+  assert.deepEqual(result, {
+    translation: '\u0bb5\u0ba3\u0b95\u0bcd\u0b95\u0bae\u0bcd',
+    engine: 'MyMemory',
+    targetLanguage: 'ta',
+  })
+})
+
+test('tries a source-language pair when MyMemory cannot detect romanized text', async (t) => {
+  t.after(() => { globalThis.fetch = originalFetch })
+  const requestedPairs = []
+  globalThis.fetch = async (url) => {
+    if (url === '/api/translate') {
+      return { ok: false, status: 503, json: async () => ({ error: 'Google is unavailable.' }) }
+    }
+
+    const requestUrl = new URL(url)
+    const langpair = requestUrl.searchParams.get('langpair')
+    requestedPairs.push(langpair)
+    return {
+      ok: true,
+      json: async () => ({
+        responseStatus: 200,
+        responseData: {
+          translatedText: langpair === 'autodetect|ta' ? null : '\u0bb5\u0ba3\u0b95\u0bcd\u0b95\u0bae\u0bcd \u0b89\u0bb2\u0b95\u0bae\u0bcd',
+        },
+      }),
+    }
+  }
+
+  const result = await translatePostText('Vanakkam ulagam', 'ta')
+
+  assert.deepEqual(requestedPairs, ['autodetect|ta', 'en|ta'])
+  assert.deepEqual(result, {
+    translation: '\u0bb5\u0ba3\u0b95\u0bcd\u0b95\u0bae\u0bcd \u0b89\u0bb2\u0b95\u0bae\u0bcd',
+    engine: 'MyMemory',
+    targetLanguage: 'ta',
   })
 })
 
@@ -94,7 +192,7 @@ test('reports both provider failures instead of returning empty text', async (t)
 
   await assert.rejects(
     translatePostText('A post'),
-    /Primary translation failed: Google is unavailable\. Open-source fallback failed:.*MyMemory fallback failed: MyMemory returned 503\./,
+    /Primary translation failed: Google is unavailable\. MyMemory fallback failed: MyMemory returned 503\./,
   )
 })
 

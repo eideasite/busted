@@ -4,7 +4,6 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
   Archive,
   Bookmark,
-  CalendarDays,
   Check,
   ChevronLeft,
   Copy,
@@ -13,8 +12,8 @@ import {
   FileText,
   House,
   Info,
-  Layers,
   Menu,
+  MessageSquare,
   Moon,
   PenLine,
   Search,
@@ -42,7 +41,20 @@ import { userFacingError } from './utils/userFacingError.js'
 
 const route = useRoute()
 const router = useRouter()
-const { workspace, posts, saveStatus, theme, language, recoveryState, sessionStatus, setSessionStatus, workspaceReady } = useWorkspace()
+const {
+  workspace,
+  posts,
+  saveStatus,
+  theme,
+  language,
+  navLayoutSize,
+  navIconShape,
+  navLabelMode,
+  recoveryState,
+  sessionStatus,
+  setSessionStatus,
+  workspaceReady,
+} = useWorkspace()
 const WRITING_SPACE_PIN = '1234'
 const IDLE_LOCK_DURATION_MS = 90_000
 const autoLocked = ref(false)
@@ -117,17 +129,17 @@ const navItems = [
   { name: 'editor', label: 'Article Editor', icon: PenLine },
   { name: 'articles', label: 'Articles Management', icon: FileText },
   { name: 'book-builder', label: 'Book Builder', icon: ButterflyIcon },
-  { name: 'wireframe-builder', label: 'Wireframe Builder', icon: Layers },
   { name: 'bookmarks', label: 'Bookmarks', icon: Bookmark },
   { name: 'archive', label: 'Archive', icon: Archive },
   { name: 'backup', label: 'Backup and restore', icon: Download },
   { name: 'profile', label: 'Settings', icon: Settings },
 ]
 const mobileBottomNavItems = [
-  { key: 'home', name: 'compose', label: 'Home', icon: House },
-  { key: 'schedule', name: 'profile', hash: '#daily-refresh-settings', label: 'Schedule', icon: CalendarDays },
-  { key: 'writing', name: 'editor', label: 'Writing', icon: PenLine },
-  { key: 'settings', name: 'profile', label: 'Settings', icon: Settings },
+  { key: 'posts', to: { name: 'compose', hash: '#recent-posts-section' }, label: 'Posts', icon: MessageSquare },
+  { key: 'write', to: { name: 'compose', query: { action: 'write-post' } }, label: 'Write', icon: PenLine },
+  { key: 'highlights', to: { name: 'compose', hash: '#mobile-highlights' }, label: 'Highlights', icon: Bookmark },
+  { key: 'articles', to: { name: 'articles' }, label: 'Articles', icon: FileText },
+  { key: 'settings', to: { name: 'profile' }, label: 'Settings', icon: Settings },
 ]
 const pageTitle = computed(() => translate(route.meta.title || 'Writing & Reading', language.value))
 const profileName = computed(() => workspace.value.profile.name || 'Writer')
@@ -135,9 +147,14 @@ const t = (text) => translate(text, language.value)
 const pendingSyncCount = computed(() => posts.value.filter((post) => post.syncStatus === 'pending').length)
 
 function isBottomNavActive(item) {
-  if (item.key === 'schedule') return route.name === 'profile' && route.hash === item.hash
-  if (item.key === 'settings') return route.name === 'profile' && route.hash !== '#daily-refresh-settings'
-  return route.name === item.name
+  if (item.key === 'posts') {
+    return route.name === 'compose'
+      && (route.hash === '#recent-posts-section' || (!route.hash && !route.query.action))
+  }
+  if (item.key === 'highlights') return route.name === 'compose' && route.hash === '#mobile-highlights'
+  if (item.key === 'articles') return route.name === 'articles'
+  if (item.key === 'settings') return route.name === 'profile'
+  return false
 }
 
 function startupSymbolStyle(index) {
@@ -644,7 +661,10 @@ onUnmounted(() => {
   >
     <section
       class="local-session-card surface-card"
-      :class="{ 'has-unlock-error': Boolean(unlockError) }"
+      :class="{
+        'has-daily-briefing': sessionStatus === 'locked',
+        'has-unlock-error': Boolean(unlockError),
+      }"
     >
       <div
         v-if="sessionStatus === 'locked'"
@@ -748,6 +768,9 @@ onUnmounted(() => {
     v-else
     class="app-shell"
     :class="{ 'is-dark': theme !== 'light' }"
+    :data-nav-layout-size="navLayoutSize"
+    :data-nav-icon-shape="navIconShape"
+    :data-nav-label-mode="navLabelMode"
   >
     <header class="app-header">
       <v-btn
@@ -1023,13 +1046,16 @@ onUnmounted(() => {
               :href="href"
               class="nav-link"
               :class="{ active: isActive }"
+              :aria-label="t(item.label)"
               @click="navigateWeb(item.name, navigate, $event)"
             >
-              <component
-                :is="item.icon"
-                :size="18"
-              />
-              <span>{{ t(item.label) }}</span>
+              <span class="navigation-icon-frame">
+                <component
+                  :is="item.icon"
+                  :size="18"
+                />
+              </span>
+              <span class="nav-label">{{ t(item.label) }}</span>
             </a>
           </RouterLink>
           <RouterLink
@@ -1041,9 +1067,10 @@ onUnmounted(() => {
               :href="href"
               class="nav-link"
               :class="{ active: isActive }"
+              :aria-label="t('Multi-AI Search')"
               @click="navigateWeb('external-ai-tools', navigate, $event)"
             >
-              <Search :size="18" /><span>{{ t('Multi-AI Search') }}</span>
+              <span class="navigation-icon-frame"><Search :size="18" /></span><span class="nav-label">{{ t('Multi-AI Search') }}</span>
             </a>
           </RouterLink>
         </nav>
@@ -1056,68 +1083,84 @@ onUnmounted(() => {
         </div>
       </aside>
 
-      <div
-        v-if="isMobileNavigation && mobileMenuOpen"
-        class="mobile-navigation-backdrop"
-        @click.self="mobileMenuOpen = false"
-      >
+      <Transition name="nav-drawer">
         <div
-          id="mobile-navigation"
-          ref="mobileNavigationElement"
-          class="mobile-navigation"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="mobile-navigation-heading"
-          tabindex="-1"
+          v-if="isMobileNavigation && mobileMenuOpen"
+          class="mobile-navigation-backdrop"
+          @click.self="mobileMenuOpen = false"
         >
-          <div class="mobile-navigation-title">
-            <strong id="mobile-navigation-heading">{{ t('Navigation') }}</strong><v-btn
-              class="icon-button"
+          <div
+            id="mobile-navigation"
+            ref="mobileNavigationElement"
+            class="mobile-navigation"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="mobile-navigation-heading"
+            tabindex="-1"
+          >
+            <v-btn
+              id="mobile-navigation-heading"
+              class="sidebar-profile mobile-sidebar-profile"
               type="button"
-              :aria-label="t('Close navigation')"
-              @click="mobileMenuOpen = false"
+              @click="navigateMobile('profile')"
             >
-              <X :size="20" />
+              <ProfileAvatar
+                :profile="workspace.profile"
+                size="large"
+              />
+              <span><strong>{{ profileName }}</strong><small>Profile account</small></span>
+              <UserRound :size="17" />
             </v-btn>
+            <nav aria-label="Mobile navigation">
+              <RouterLink
+                v-for="item in navItems"
+                :key="item.name"
+                v-slot="{ href, navigate, isActive }"
+                :to="{ name: item.name }"
+                custom
+              >
+                <a
+                  :href="href"
+                  class="nav-link"
+                  :class="{ active: isActive }"
+                  :aria-label="t(item.label)"
+                  @click="navigateMobile(item.name, navigate, $event)"
+                >
+                  <span class="navigation-icon-frame">
+                    <component
+                      :is="item.icon"
+                      :size="18"
+                    />
+                  </span>
+                  <span class="nav-label">{{ t(item.label) }}</span>
+                </a>
+              </RouterLink>
+              <RouterLink
+                v-slot="{ href, navigate, isActive }"
+                :to="{ name: 'external-ai-tools' }"
+                custom
+              >
+                <a
+                  :href="href"
+                  class="nav-link"
+                  :class="{ active: isActive }"
+                  :aria-label="t('Multi-AI Search')"
+                  @click="navigateMobile('external-ai-tools', navigate, $event)"
+                >
+                  <span class="navigation-icon-frame"><Search :size="18" /></span><span class="nav-label">{{ t('Multi-AI Search') }}</span>
+                </a>
+              </RouterLink>
+            </nav>
+            <div class="sidebar-save-state">
+              <span
+                class="status-dot"
+                :class="{ offline: saveStatus === 'error' }"
+              />
+              {{ saveStatus === 'saving' ? 'Saving draft…' : saveStatus === 'saved' ? 'Saved in this browser' : 'Check save status' }}
+            </div>
           </div>
-          <nav aria-label="Mobile navigation">
-            <RouterLink
-              v-for="item in navItems"
-              :key="item.name"
-              v-slot="{ href, navigate, isActive }"
-              :to="{ name: item.name }"
-              custom
-            >
-              <a
-                :href="href"
-                class="nav-link"
-                :class="{ active: isActive }"
-                @click="navigateMobile(item.name, navigate, $event)"
-              >
-                <component
-                  :is="item.icon"
-                  :size="18"
-                />
-                <span>{{ t(item.label) }}</span>
-              </a>
-            </RouterLink>
-            <RouterLink
-              v-slot="{ href, navigate, isActive }"
-              :to="{ name: 'external-ai-tools' }"
-              custom
-            >
-              <a
-                :href="href"
-                class="nav-link"
-                :class="{ active: isActive }"
-                @click="navigateMobile('external-ai-tools', navigate, $event)"
-              >
-                <Search :size="18" /><span>{{ t('Multi-AI Search') }}</span>
-              </a>
-            </RouterLink>
-          </nav>
         </div>
-      </div>
+      </Transition>
 
       <main class="app-main">
         <GoogleAiSearch
@@ -1283,22 +1326,25 @@ onUnmounted(() => {
         v-for="item in mobileBottomNavItems"
         :key="item.key"
         v-slot="{ href, navigate }"
-        :to="{ name: item.name, hash: item.hash }"
+        :to="item.to"
         custom
       >
         <a
           :href="href"
           class="mobile-bottom-nav-link"
-          :class="{ active: isBottomNavActive(item) }"
-          :aria-current="isBottomNavActive(item) ? 'page' : undefined"
+          :class="{ active: isBottomNavActive(item), 'is-primary': item.key === 'write' }"
+          :aria-current="item.key !== 'write' && isBottomNavActive(item) ? 'page' : undefined"
+          :aria-label="t(item.key === 'write' ? 'Write a post' : item.label)"
           @click="navigateWeb(item.name, navigate, $event)"
         >
-          <component
-            :is="item.icon"
-            :size="18"
-            aria-hidden="true"
-          />
-          <span>{{ t(item.label) }}</span>
+          <span class="navigation-icon-frame">
+            <component
+              :is="item.icon"
+              :size="18"
+              aria-hidden="true"
+            />
+          </span>
+          <span class="nav-label">{{ t(item.label) }}</span>
         </a>
       </RouterLink>
     </nav>

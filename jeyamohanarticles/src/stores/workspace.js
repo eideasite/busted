@@ -24,9 +24,15 @@ const THEME_STORAGE_KEY = 'jeyamohan-articles-theme-v1'
 const ACCENT_COLOR_STORAGE_KEY = 'jeyamohan-articles-accent-color-v1'
 const LANGUAGE_STORAGE_KEY = 'jeyamohan-articles-language-v1'
 const BACKGROUND_MUSIC_VOLUME_STORAGE_KEY = 'jeyamohan-articles-background-music-volume-v1'
+const NAV_LAYOUT_SIZE_STORAGE_KEY = 'jeyamohan-navigation-layout-size-v1'
+const NAV_ICON_SHAPE_STORAGE_KEY = 'jeyamohan-navigation-icon-shape-v1'
+const NAV_LABEL_MODE_STORAGE_KEY = 'jeyamohan-navigation-label-mode-v1'
 const SESSION_KEY = 'jeyamohan-articles-local-session-v1'
 const WORKSPACE_SAVE_DEBOUNCE_MS = 250
 const CUSTOM_ACCENT_COLOR_PATTERN = /^#[\da-f]{6}$/i
+export const NAV_LAYOUT_SIZES = ['normal', 'medium', 'large', 'xl']
+export const NAV_ICON_SHAPES = ['circle', 'rounded', 'squircle', 'flower']
+export const NAV_LABEL_MODES = ['show', 'icons-only']
 export const PROFILE_COLOR_OPTIONS = [
   { value: 'blue', label: 'Blue', light: '#1559c4', dark: '#8bb7ff' },
   { value: 'slate', label: 'Slate', light: '#53657d', dark: '#b2c5dd' },
@@ -126,6 +132,9 @@ const saveStatus = ref('saving')
 const theme = ref(readPreference(THEME_STORAGE_KEY, APP_THEME_OPTIONS.map(({ value }) => value), 'light'))
 const accentColor = ref(readAccentColor())
 const language = ref(readPreference(LANGUAGE_STORAGE_KEY, APP_LANGUAGES.map(({ code }) => code), 'en'))
+const navLayoutSize = ref(readPreference(NAV_LAYOUT_SIZE_STORAGE_KEY, NAV_LAYOUT_SIZES, 'normal'))
+const navIconShape = ref(readPreference(NAV_ICON_SHAPE_STORAGE_KEY, NAV_ICON_SHAPES, 'squircle'))
+const navLabelMode = ref(readPreference(NAV_LABEL_MODE_STORAGE_KEY, NAV_LABEL_MODES, 'show'))
 const backgroundMusicVolume = ref(readBackgroundMusicVolume())
 const sessionStatus = ref(loadSessionStatus())
 const recoveryState = getWorkspaceRecoveryState()
@@ -189,6 +198,30 @@ watch(language, (value) => {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, value)
   } catch {
     notifyAppError('The language preference could not be saved in this browser.')
+  }
+}, { immediate: true })
+
+watch(navLayoutSize, (value) => {
+  try {
+    localStorage.setItem(NAV_LAYOUT_SIZE_STORAGE_KEY, value)
+  } catch {
+    notifyAppError('The navigation layout size could not be saved in this browser.')
+  }
+}, { immediate: true })
+
+watch(navIconShape, (value) => {
+  try {
+    localStorage.setItem(NAV_ICON_SHAPE_STORAGE_KEY, value)
+  } catch {
+    notifyAppError('The navigation icon shape could not be saved in this browser.')
+  }
+}, { immediate: true })
+
+watch(navLabelMode, (value) => {
+  try {
+    localStorage.setItem(NAV_LABEL_MODE_STORAGE_KEY, value)
+  } catch {
+    notifyAppError('The navigation label preference could not be saved in this browser.')
   }
 }, { immediate: true })
 
@@ -429,6 +462,9 @@ export function useWorkspace() {
     saveStatus,
     theme,
     accentColor,
+    navLayoutSize,
+    navIconShape,
+    navLabelMode,
     backgroundMusicVolume,
     profileColorOptions: PROFILE_COLOR_OPTIONS,
     language,
